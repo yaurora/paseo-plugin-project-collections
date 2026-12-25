@@ -50,7 +50,8 @@ describe("scanSubRepos", () => {
 
     await initRepo(path.join(root, "web"), "git@github.com:Acme/Web.git");
     await initRepo(path.join(root, "api"), "https://github.com/Acme/API.git");
-    await mkdir(path.join(root, "docs"), { recursive: true });
+    await mkdir(path.join(root, "docs", "guides"), { recursive: true });
+    await initRepo(path.join(root, "services", "auth"), "git@github.com:Acme/Auth.git");
     await mkdir(path.join(root, ".hidden-repo", ".git"), { recursive: true });
     await mkdir(path.join(root, "node_modules", "pkg", ".git"), { recursive: true });
     await writeFile(path.join(root, "README.md"), "umbrella");
@@ -63,18 +64,28 @@ describe("scanSubRepos", () => {
         path: path.join(root, "api"),
         remoteKey: "remote:github.com/acme/api",
         isGit: true,
+        hasChildren: false,
       },
       {
         name: "docs",
         path: path.join(root, "docs"),
         remoteKey: null,
         isGit: false,
+        hasChildren: false,
+      },
+      {
+        name: "services",
+        path: path.join(root, "services"),
+        remoteKey: null,
+        isGit: false,
+        hasChildren: true,
       },
       {
         name: "web",
         path: path.join(root, "web"),
         remoteKey: "remote:github.com/acme/web",
         isGit: true,
+        hasChildren: false,
       },
     ]);
   });

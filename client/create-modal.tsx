@@ -1,58 +1,113 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
+  getPaseoClient,
   usePaseo,
-  useRpc,
   type PluginSidebarViewProps,
   type ProjectRef,
 } from "@getpaseo/plugin/client";
-import { Icon, Modal, ProjectIcon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import {
+  Icon,
+  Modal,
+  ProjectIcon,
+  ScrollView,
+  TextInput,
+  useToast,
+} from "@getpaseo/plugin/client/ui";
+import {
+  normalizePathForContainment,
   projectBindingKey,
   type HostProjectRecord,
   type LogicalCollection,
 } from "../shared/aggregate";
-import { scanSubReposRpc, type ScannedSubRepo } from "../shared/rpc";
+import { sortSubRepos } from "../shared/directory-tree";
+import type { ScannedSubRepo } from "../shared/rpc";
+import { pickScanPlacement, type SubReposCache } from "./use-sub-repos";
 
 export type CreateModalTarget =
   | { kind: "collection"; collection: LogicalCollection }
-  | { kind: "placements"; label: string; placements: readonly HostProjectRecord[] };
+  | { kind: "placements"; label: string; placements: readonly HostProjectRecord[] }
+  | {
+      kind: "directory";
+      label: string;
+      hostId: string;
+      hostLabel: string;
+      rootPath: string;
+      isGit?: boolean;
+    };
 
 interface HostPickerStep {
   label: string;
   placements: readonly HostProjectRecord[];
 }
 
+interface DrillFrame {
+  label: string;
+  hostId: string;
+  hostLabel: string;
+  rootPath: string;
+  isGit: boolean;
+}
+
 export function CreateModal({
   target,
+  allProjects,
   projectRefsByKey,
   activeHostId,
+  scanCache,
   view,
   onCreated,
   onClose,
 }: {
   target: CreateModalTarget | null;
+  allProjects: readonly HostProjectRecord[];
   projectRefsByKey: ReadonlyMap<string, ProjectRef>;
   activeHostId: string | null;
+  scanCache: SubReposCache;
   view: PluginSidebarViewProps;
   onCreated?(): void;
   onClose(): void;
 }) {
   const paseo = usePaseo();
-  const scanSubRepos = useRpc(scanSubReposRpc);
   const toast = useToast();
   const [hostStep, setHostStep] = useState<HostPickerStep | null>(null);
-  const [scanning, setScanning] = useState(false);
+  const [drillStack, setDrillStack] = useState<DrillFrame[]>([]);
+  const [filterText, setFilterText] = useState("");
   const [creatingPath, setCreatingPath] = useState<string | null>(null);
-  const [scannedRepos, setScannedRepos] = useState<ScannedSubRepo[] | null>(null);
 
   const resetAndClose = useCallback(() => {
     setHostStep(null);
-    setScanning(false);
+    setDrillStack([]);
+    setFilterText("");
     setCreatingPath(null);
-    setScannedRepos(null);
     onClose();
   }, [onClose]);
+
+  useEffect(() => {
+    if (!target) return;
+    setHostStep(null);
+    setDrillStack([]);
+    setFilterText("");
+    setCreatingPath(null);
+  }, [target]);
+
+  const registeredByHostPath = useMemo(() => {
+    const map = new Map<string, HostProjectRecord>();
+    for (const p of allProjects) {
+      const key = `${p.hostId}\0${normalizePathForContainment(p.rootPath)}`;
+      map.set(key, p);
+    }
+    return map;
+  }, [allProjects]);
+
+  const findRegisteredAt = useCallback(
+    (hostId: string, dirPath: string): HostProjectRecord | null => {
+      return (
+        registeredByHostPath.get(`${hostId}\0${normalizePathForContainment(dirPath)}`) ?? null
+      );
+    },
+    [registeredByHostPath],
+  );
 
   const openProjectPlacement = useCallback(
     (placement: HostProjectRecord) => {
@@ -83,48 +138,122 @@ export function CreateModal({
     [openProjectPlacement, toast],
   );
 
-  const handleScanLocal = useCallback(async () => {
-    if (!target || target.kind !== "collection" || scanning) return;
-    const candidate =
-      target.collection.topLevelPlacements.find((p) => p.isHostOnline && p.hostId === activeHostId) ??
-      target.collection.topLevelPlacements.find((p) => p.isHostOnline) ??
-      target.collection.topLevelPlacements[0];
-    if (!candidate) {
-      toast.error("No top-level directory is bound to this collection");
-      return;
-    }
-    setScanning(true);
-    try {
-      const result = await scanSubRepos({ rootPath: candidate.rootPath });
-      setScannedRepos(result.subRepos);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
-    } finally {
-      setScanning(false);
-    }
-  }, [activeHostId, scanSubRepos, scanning, target, toast]);
+  const createOrOpenDirectory = useCallback(
+    async (input: { hostId: string; path: string; name: string }) => {
+      const registered = findRegisteredAt(input.hostId, input.path);
+      if (registered && registered.isHostOnline) {
+        const ref = projectRefsByKey.get(
+          projectBindingKey(registered.hostId, registered.projectId),
+        );
+        if (ref) {
+          resetAndClose();
+          view.navigation.openProject(ref);
+          return;
+        }
+      }
 
-  const handleCreateScannedRepo = useCallback(
-    async (repo: ScannedSubRepo) => {
       if (creatingPath) return;
-      setCreatingPath(repo.path);
+      setCreatingPath(input.path);
       try {
-        await paseo.workspaces.create({
-          source: { kind: "directory", path: repo.path },
+        let client: ReturnType<typeof getPaseoClient> | typeof paseo = paseo;
+        try {
+          client = getPaseoClient(input.hostId);
+        } catch {
+          client = paseo;
+        }
+        const created = await client.workspaces.create({
+          source: { kind: "directory", path: input.path },
         });
-        toast.show(`Created workspace for ${repo.name}`, { variant: "success" });
+        toast.show(`Created workspace for ${input.name}`, { variant: "success" });
         onCreated?.();
         resetAndClose();
+        if (created?.id) {
+          view.navigation.openWorkspace({
+            kind: "workspace",
+            hostId: input.hostId,
+            id: created.id,
+            key: JSON.stringify([input.hostId, created.id]),
+          });
+        }
       } catch (error) {
         toast.error(error instanceof Error ? error.message : String(error));
       } finally {
         setCreatingPath(null);
       }
     },
-    [creatingPath, onCreated, paseo.workspaces, resetAndClose, toast],
+    [creatingPath, findRegisteredAt, onCreated, paseo, projectRefsByKey, resetAndClose, toast, view.navigation],
   );
 
-  const registeredRemotes = useMemo(() => {
+  const rootScanFrame = useMemo<DrillFrame | null>(() => {
+    if (!target) return null;
+    if (target.kind === "directory") {
+      return {
+        label: target.label,
+        hostId: target.hostId,
+        hostLabel: target.hostLabel,
+        rootPath: target.rootPath,
+        isGit: Boolean(target.isGit),
+      };
+    }
+    if (target.kind === "collection") {
+      const candidate = pickScanPlacement(target.collection.topLevelPlacements, activeHostId);
+      if (!candidate || !candidate.isHostOnline) return null;
+      return {
+        label: target.collection.displayName,
+        hostId: candidate.hostId,
+        hostLabel: candidate.hostLabel,
+        rootPath: candidate.rootPath,
+        isGit: candidate.kind === "git",
+      };
+    }
+    const online = target.placements.filter((p) => p.isHostOnline);
+    if (online.length === 1) {
+      const only = online[0]!;
+      return {
+        label: target.label,
+        hostId: only.hostId,
+        hostLabel: only.hostLabel,
+        rootPath: only.rootPath,
+        isGit: only.kind === "git",
+      };
+    }
+    return null;
+  }, [activeHostId, target]);
+
+  const currentDrillFrame =
+    drillStack.length > 0 ? drillStack[drillStack.length - 1]! : null;
+  const activeScanFrame = currentDrillFrame ?? rootScanFrame;
+
+  const isAtCollectionRoot = target?.kind === "collection" && drillStack.length === 0;
+  const isHostSelectionMode =
+    hostStep !== null ||
+    (target?.kind === "placements" &&
+      drillStack.length === 0 &&
+      target.placements.filter((p) => p.isHostOnline).length > 1);
+
+  useEffect(() => {
+    if (!target || isHostSelectionMode || !activeScanFrame) return;
+    scanCache.ensureScan(activeScanFrame.rootPath);
+  }, [activeScanFrame, isHostSelectionMode, scanCache, target]);
+
+  const activeScanEntry = activeScanFrame ? scanCache.getScan(activeScanFrame.rootPath) : null;
+
+  const registeredPathsAtCollectionRoot = useMemo(() => {
+    const set = new Set<string>();
+    if (target?.kind === "collection") {
+      for (const p of target.collection.topLevelPlacements) {
+        set.add(normalizePathForContainment(p.rootPath));
+      }
+      for (const sub of target.collection.subProjects) {
+        for (const p of sub.placements) {
+          set.add(normalizePathForContainment(p.rootPath));
+        }
+      }
+    }
+    return set;
+  }, [target]);
+
+  const registeredRemotesAtCollectionRoot = useMemo(() => {
     const set = new Set<string>();
     if (target?.kind === "collection") {
       for (const remote of target.collection.childRemoteKeys) set.add(remote);
@@ -132,21 +261,75 @@ export function CreateModal({
     return set;
   }, [target]);
 
-  const unregisteredRepos = useMemo(() => {
-    if (!scannedRepos || target?.kind !== "collection") return [];
-    const registeredPaths = new Set(
-      target.collection.subProjects.flatMap((sub) => sub.placements.map((p) => p.rootPath)),
+  const normalizedFilter = filterText.trim().toLowerCase();
+
+  const visibleSubProjects = useMemo(() => {
+    if (!isAtCollectionRoot || target?.kind !== "collection") return [];
+    if (!normalizedFilter) return target.collection.subProjects;
+    return target.collection.subProjects.filter((sub) =>
+      sub.displayName.toLowerCase().includes(normalizedFilter),
     );
-    return scannedRepos.filter((repo) => {
-      if (registeredPaths.has(repo.path)) return false;
-      if (repo.remoteKey && registeredRemotes.has(repo.remoteKey)) return false;
-      return true;
+  }, [isAtCollectionRoot, normalizedFilter, target]);
+
+  const { discoveredGitRepos } = useMemo(() => {
+    if (!activeScanEntry || activeScanEntry.status !== "ready") {
+      return { discoveredGitRepos: [] as ScannedSubRepo[] };
+    }
+    const filtered = activeScanEntry.items.filter((repo) => {
+      if (!repo.isGit) return false;
+      if (isAtCollectionRoot) {
+        if (registeredPathsAtCollectionRoot.has(normalizePathForContainment(repo.path))) {
+          return false;
+        }
+        if (repo.remoteKey && registeredRemotesAtCollectionRoot.has(repo.remoteKey)) {
+          return false;
+        }
+      }
+      if (!normalizedFilter) return true;
+      return repo.name.toLowerCase().includes(normalizedFilter);
     });
-  }, [registeredRemotes, scannedRepos, target]);
+    return {
+      discoveredGitRepos: sortSubRepos(filtered),
+    };
+  }, [
+    activeScanEntry,
+    isAtCollectionRoot,
+    normalizedFilter,
+    registeredPathsAtCollectionRoot,
+    registeredRemotesAtCollectionRoot,
+  ]);
+
+  const totalItemsCount =
+    visibleSubProjects.length +
+    (activeScanEntry?.status === "ready" ? activeScanEntry.items.length : 0);
+
+  const handleDrillInto = useCallback(
+    (frame: DrillFrame) => {
+      setFilterText("");
+      setDrillStack((current) => [...current, frame]);
+    },
+    [],
+  );
+
+  const handleJumpBreadcrumb = useCallback((index: number) => {
+    setFilterText("");
+    if (index < 0) {
+      setDrillStack([]);
+      return;
+    }
+    setDrillStack((current) => current.slice(0, index + 1));
+  }, []);
+
+  const handleRefreshScan = useCallback(() => {
+    if (!activeScanFrame) return;
+    void scanCache.refreshScan(activeScanFrame.rootPath);
+  }, [activeScanFrame, scanCache]);
 
   const activeHostStep: HostPickerStep | null =
     hostStep ??
-    (target?.kind === "placements"
+    (target?.kind === "placements" &&
+    drillStack.length === 0 &&
+    target.placements.filter((p) => p.isHostOnline).length > 1
       ? { label: target.label, placements: target.placements.filter((p) => p.isHostOnline) }
       : null);
 
@@ -186,11 +369,91 @@ export function CreateModal({
     [view.theme.colors.border, view.theme.colors.surface1],
   );
 
+  const rootTitle =
+    target?.kind === "collection"
+      ? target.collection.displayName
+      : target?.label ?? "New session";
+
   const modalTitle = activeHostStep
     ? `Choose host for ${activeHostStep.label}`
-    : target?.kind === "collection"
-      ? `New session · ${target.collection.displayName}`
-      : "New session";
+    : currentDrillFrame
+      ? `New session · ${currentDrillFrame.label}`
+      : `New session · ${rootTitle}`;
+
+  const renderDiscoveredRow = (repo: ScannedSubRepo) => {
+    const busy = creatingPath === repo.path;
+    const isBusyAny = creatingPath !== null;
+    return (
+      <View key={normalizePathForContainment(repo.path)} style={styles.splitRow}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={isBusyAny}
+          onPress={() => {
+            if (!activeScanFrame) return;
+            void createOrOpenDirectory({
+              hostId: activeScanFrame.hostId,
+              path: repo.path,
+              name: repo.name,
+            });
+          }}
+          style={[cardStyle, styles.splitPrimary, isBusyAny ? styles.disabled : undefined]}
+        >
+          <Icon
+            name={repo.isGit ? "GitBranch" : "Folder"}
+            size={15}
+            color={repo.isGit ? view.theme.colors.accent : view.theme.colors.foregroundMuted}
+          />
+          <View style={styles.optionText}>
+            <Text numberOfLines={1} style={titleStyle}>
+              {repo.name}
+              {busy ? "…" : ""}
+            </Text>
+            <Text numberOfLines={1} style={subStyle}>
+              {repo.remoteKey ?? repo.path}
+            </Text>
+          </View>
+          {repo.isGit ? (
+            <Text
+              style={[
+                styles.badge,
+                {
+                  color: view.theme.colors.foregroundMuted,
+                  borderColor: view.theme.colors.border,
+                },
+              ]}
+            >
+              git
+            </Text>
+          ) : null}
+        </Pressable>
+        {repo.hasChildren && activeScanFrame ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Browse inside ${repo.name}`}
+            disabled={isBusyAny}
+            onPress={() =>
+              handleDrillInto({
+                label: repo.name,
+                hostId: activeScanFrame.hostId,
+                hostLabel: activeScanFrame.hostLabel,
+                rootPath: repo.path,
+                isGit: repo.isGit,
+              })
+            }
+            style={[
+              styles.drillBtn,
+              {
+                backgroundColor: view.theme.colors.surface1,
+                borderColor: view.theme.colors.border,
+              },
+            ]}
+          >
+            <Icon name="ChevronRight" size={14} color={view.theme.colors.foregroundMuted} />
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  };
 
   return (
     <Modal
@@ -211,6 +474,84 @@ export function CreateModal({
               <Icon name="ChevronLeft" size={13} color={view.theme.colors.foregroundMuted} />
               <Text style={subStyle}>Back to targets</Text>
             </Pressable>
+          ) : drillStack.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.breadcrumbs}
+            >
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => handleJumpBreadcrumb(-1)}
+                style={styles.breadcrumbItem}
+              >
+                <Icon name="ChevronLeft" size={13} color={view.theme.colors.foregroundMuted} />
+                <Text style={subStyle}>{rootTitle}</Text>
+              </Pressable>
+              {drillStack.map((frame, index) => {
+                const isLast = index === drillStack.length - 1;
+                return (
+                  <View key={`${frame.rootPath}:${index}`} style={styles.breadcrumbItem}>
+                    <Text style={subStyle}>/</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={isLast}
+                      onPress={() => handleJumpBreadcrumb(index)}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          subStyle,
+                          isLast
+                            ? { color: view.theme.colors.foreground, fontWeight: "600" }
+                            : undefined,
+                        ]}
+                      >
+                        {frame.label}
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+
+          {!activeHostStep && totalItemsCount > 6 ? (
+            <View style={styles.filterRow}>
+              <View
+                style={[
+                  styles.filterBox,
+                  {
+                    backgroundColor: view.theme.colors.surface1,
+                    borderColor: view.theme.colors.border,
+                  },
+                ]}
+              >
+                <Icon name="Search" size={13} color={view.theme.colors.foregroundMuted} />
+                <TextInput
+                  value={filterText}
+                  onChangeText={setFilterText}
+                  placeholder="Filter folders or repos…"
+                  placeholderTextColor={view.theme.colors.foregroundMuted}
+                  style={[
+                    styles.filterInput,
+                    {
+                      color: view.theme.colors.foreground,
+                      fontSize: view.theme.fontSize?.sm ?? 12,
+                    },
+                  ]}
+                />
+                {filterText ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear filter"
+                    onPress={() => setFilterText("")}
+                  >
+                    <Icon name="X" size={13} color={view.theme.colors.foregroundMuted} />
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
           ) : null}
 
           <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
@@ -249,6 +590,34 @@ export function CreateModal({
               ) : (
                 <Text style={subStyle}>No online host currently has this project available.</Text>
               )
+            ) : currentDrillFrame ? (
+              <>
+                <Text style={sectionStyle}>THIS LEVEL</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={creatingPath !== null}
+                  onPress={() =>
+                    void createOrOpenDirectory({
+                      hostId: currentDrillFrame.hostId,
+                      path: currentDrillFrame.rootPath,
+                      name: currentDrillFrame.label,
+                    })
+                  }
+                  style={[cardStyle, { borderColor: view.theme.colors.accent }]}
+                >
+                  <Icon
+                    name={currentDrillFrame.isGit ? "GitBranch" : "Layers"}
+                    size={15}
+                    color={view.theme.colors.accent}
+                  />
+                  <View style={styles.optionText}>
+                    <Text style={titleStyle}>{currentDrillFrame.label}</Text>
+                    <Text numberOfLines={1} style={subStyle}>
+                      {currentDrillFrame.rootPath}
+                    </Text>
+                  </View>
+                </Pressable>
+              </>
             ) : target?.kind === "collection" ? (
               <>
                 <Text style={sectionStyle}>TOP-LEVEL (CROSS-REPO)</Text>
@@ -279,88 +648,180 @@ export function CreateModal({
                   </View>
                 </Pressable>
 
-                <Text style={sectionStyle}>SUB-PROJECTS</Text>
-                {target.collection.subProjects.length === 0 ? (
-                  <Text style={subStyle}>No registered sub-projects yet.</Text>
-                ) : (
-                  target.collection.subProjects.map((sub) => {
-                    const onlinePlacements = sub.placements.filter((p) => p.isHostOnline);
-                    const ref = onlinePlacements[0]
-                      ? projectRefsByKey.get(
-                          projectBindingKey(
-                            onlinePlacements[0].hostId,
-                            onlinePlacements[0].projectId,
-                          ),
-                        )
-                      : null;
-                    return (
-                      <Pressable
-                        key={sub.id}
-                        accessibilityRole="button"
-                        disabled={onlinePlacements.length === 0}
-                        onPress={() => selectPlacements(sub.placements, sub.displayName)}
-                        style={[cardStyle, onlinePlacements.length === 0 ? styles.disabled : undefined]}
-                      >
-                        {ref ? (
-                          <ProjectIcon project={ref} size={15} displayName={sub.displayName} />
-                        ) : (
-                          <Icon name="Folder" size={15} color={view.theme.colors.foregroundMuted} />
-                        )}
-                        <View style={styles.optionText}>
-                          <Text style={titleStyle}>{sub.displayName}</Text>
-                          <Text numberOfLines={1} style={subStyle}>
-                            {onlinePlacements.length > 0
-                              ? onlinePlacements.map((p) => p.hostLabel).join(", ")
-                              : "Host offline"}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    );
-                  })
-                )}
-
-                {target.collection.topLevelPlacements.length > 0 ? (
+                {visibleSubProjects.length > 0 ? (
                   <>
-                    <Text style={sectionStyle}>DISCOVER UNREGISTERED SUB-REPOS</Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={scanning}
-                      onPress={() => void handleScanLocal()}
-                      style={cardStyle}
-                    >
-                      <Icon name="RefreshCw" size={14} color={view.theme.colors.foreground} />
-                      <Text style={titleStyle}>
-                        {scanning ? "Scanning top-level directory…" : "Scan daemon top-level folder"}
-                      </Text>
+                    <Text style={sectionStyle}>SUB-PROJECTS</Text>
+                    {visibleSubProjects.map((sub) => {
+                      const onlinePlacements = sub.placements.filter((p) => p.isHostOnline);
+                      const primaryOnline = pickScanPlacement(onlinePlacements, activeHostId);
+                      const ref = onlinePlacements[0]
+                        ? projectRefsByKey.get(
+                            projectBindingKey(
+                              onlinePlacements[0].hostId,
+                              onlinePlacements[0].projectId,
+                            ),
+                          )
+                        : null;
+                      return (
+                        <View key={sub.id} style={styles.splitRow}>
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={onlinePlacements.length === 0}
+                            onPress={() => selectPlacements(sub.placements, sub.displayName)}
+                            style={[
+                              cardStyle,
+                              styles.splitPrimary,
+                              onlinePlacements.length === 0 ? styles.disabled : undefined,
+                            ]}
+                          >
+                            {ref ? (
+                              <ProjectIcon project={ref} size={15} displayName={sub.displayName} />
+                            ) : (
+                              <Icon
+                                name="Folder"
+                                size={15}
+                                color={view.theme.colors.foregroundMuted}
+                              />
+                            )}
+                            <View style={styles.optionText}>
+                              <Text style={titleStyle}>{sub.displayName}</Text>
+                              <Text numberOfLines={1} style={subStyle}>
+                                {onlinePlacements.length > 0
+                                  ? onlinePlacements.map((p) => p.hostLabel).join(", ")
+                                  : "Host offline"}
+                              </Text>
+                            </View>
+                          </Pressable>
+                          {primaryOnline ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Browse inside ${sub.displayName}`}
+                              onPress={() =>
+                                handleDrillInto({
+                                  label: sub.displayName,
+                                  hostId: primaryOnline.hostId,
+                                  hostLabel: primaryOnline.hostLabel,
+                                  rootPath: primaryOnline.rootPath,
+                                  isGit: primaryOnline.kind === "git",
+                                })
+                              }
+                              style={[
+                                styles.drillBtn,
+                                {
+                                  backgroundColor: view.theme.colors.surface1,
+                                  borderColor: view.theme.colors.border,
+                                },
+                              ]}
+                            >
+                              <Icon
+                                name="ChevronRight"
+                                size={14}
+                                color={view.theme.colors.foregroundMuted}
+                              />
+                            </Pressable>
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                  </>
+                ) : null}
+              </>
+            ) : target?.kind === "directory" ? (
+              <>
+                <Text style={sectionStyle}>TOP-LEVEL</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={creatingPath !== null}
+                  onPress={() =>
+                    void createOrOpenDirectory({
+                      hostId: target.hostId,
+                      path: target.rootPath,
+                      name: target.label,
+                    })
+                  }
+                  style={[cardStyle, { borderColor: view.theme.colors.accent }]}
+                >
+                  <Icon
+                    name={target.isGit ? "GitBranch" : "Layers"}
+                    size={15}
+                    color={view.theme.colors.accent}
+                  />
+                  <View style={styles.optionText}>
+                    <Text style={titleStyle}>{target.label} (Top-level)</Text>
+                    <Text numberOfLines={1} style={subStyle}>
+                      {target.rootPath}
+                    </Text>
+                  </View>
+                </Pressable>
+              </>
+            ) : target?.kind === "placements" && activeScanFrame ? (
+              <>
+                <Text style={sectionStyle}>TOP-LEVEL</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => selectPlacements(target.placements, target.label)}
+                  style={[cardStyle, { borderColor: view.theme.colors.accent }]}
+                >
+                  <Icon
+                    name={activeScanFrame.isGit ? "GitBranch" : "Layers"}
+                    size={15}
+                    color={view.theme.colors.accent}
+                  />
+                  <View style={styles.optionText}>
+                    <Text style={titleStyle}>{target.label} (Top-level)</Text>
+                    <Text numberOfLines={1} style={subStyle}>
+                      {activeScanFrame.rootPath}
+                    </Text>
+                  </View>
+                </Pressable>
+              </>
+            ) : null}
+
+            {!activeHostStep && activeScanFrame ? (
+              <>
+                {activeScanEntry?.status === "loading" ? (
+                  <Text style={[subStyle, styles.statusText]}>
+                    Scanning subdirectories…
+                  </Text>
+                ) : activeScanEntry?.status === "error" ? (
+                  <View style={styles.statusRow}>
+                    <Text style={[subStyle, { flex: 1 }]}>
+                      Could not scan subdirectories: {activeScanEntry.error}
+                    </Text>
+                    <Pressable accessibilityRole="button" onPress={handleRefreshScan}>
+                      <Icon name="RefreshCw" size={13} color={view.theme.colors.foregroundMuted} />
                     </Pressable>
-                    {scannedRepos !== null && unregisteredRepos.length === 0 ? (
-                      <Text style={subStyle}>No unregistered subdirectories found.</Text>
-                    ) : null}
-                    {unregisteredRepos.map((repo) => (
+                  </View>
+                ) : null}
+
+                {discoveredGitRepos.length > 0 ? (
+                  <>
+                    <View style={styles.sectionHeaderRow}>
+                      <Text style={sectionStyle}>
+                        {isAtCollectionRoot ? "DISCOVERED GIT REPOS" : "GIT REPOSITORIES"}
+                      </Text>
                       <Pressable
-                        key={repo.path}
                         accessibilityRole="button"
-                        disabled={creatingPath !== null}
-                        onPress={() => void handleCreateScannedRepo(repo)}
-                        style={cardStyle}
+                        accessibilityLabel="Refresh directory scan"
+                        onPress={handleRefreshScan}
+                        hitSlop={6}
                       >
                         <Icon
-                          name={repo.isGit ? "FolderPlus" : "Folder"}
-                          size={15}
+                          name="RefreshCw"
+                          size={12}
                           color={view.theme.colors.foregroundMuted}
                         />
-                        <View style={styles.optionText}>
-                          <Text style={titleStyle}>
-                            {repo.name}
-                            {repo.isGit ? " (git)" : ""}
-                          </Text>
-                          <Text numberOfLines={1} style={subStyle}>
-                            {repo.remoteKey ?? repo.path}
-                          </Text>
-                        </View>
                       </Pressable>
-                    ))}
+                    </View>
+                    {discoveredGitRepos.map(renderDiscoveredRow)}
                   </>
+                ) : null}
+
+                {activeScanEntry?.status === "ready" &&
+                discoveredGitRepos.length === 0 &&
+                visibleSubProjects.length === 0 &&
+                normalizedFilter ? (
+                  <Text style={subStyle}>No matching repositories.</Text>
                 ) : null}
               </>
             ) : null}
@@ -375,7 +836,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     minHeight: 0,
-    maxHeight: 460,
+    maxHeight: 500,
   },
   backRow: {
     flexDirection: "row",
@@ -385,12 +846,64 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 6,
   },
+  breadcrumbs: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  breadcrumbItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  filterRow: {
+    paddingHorizontal: 16,
+    paddingTop: 6,
+  },
+  filterBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    height: 30,
+  },
+  filterInput: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: 0,
+  },
   scroll: {
     flex: 1,
   },
   scrollContent: {
     padding: 16,
     gap: 8,
+  },
+  sectionHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  splitRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 6,
+  },
+  splitPrimary: {
+    flex: 1,
+    minWidth: 0,
+  },
+  drillBtn: {
+    width: 34,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   optionRow: {
     flexDirection: "row",
@@ -405,6 +918,23 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     gap: 2,
+  },
+  badge: {
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    fontSize: 10,
+    overflow: "hidden",
+  },
+  statusRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 4,
+  },
+  statusText: {
+    paddingVertical: 4,
   },
   disabled: {
     opacity: 0.45,

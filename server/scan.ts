@@ -1,7 +1,8 @@
-import { readdir, stat } from "node:fs/promises";
+import { opendir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { RpcInput } from "@getpaseo/plugin";
 import { execCommand } from "@getpaseo/plugin/server";
+import { isIgnoredDirName } from "../shared/directory-tree";
 import type { ScannedSubRepo, scanSubReposRpc } from "../shared/rpc";
 
 const MAX_SCAN_ENTRIES = 200;
@@ -88,6 +89,27 @@ async function hasGitMarker(dirPath: string): Promise<boolean> {
   }
 }
 
+async function hasChildGitRepo(dirPath: string): Promise<boolean> {
+  let dirHandle;
+  try {
+    dirHandle = await opendir(dirPath);
+    for await (const entry of dirHandle) {
+      if (entry.isDirectory() && !isIgnoredDirName(entry.name)) {
+        if (await hasGitMarker(path.join(dirPath, entry.name))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    if (dirHandle) {
+      await dirHandle.close().catch(() => {});
+    }
+  }
+}
+
 async function readOriginRemoteKey(dirPath: string): Promise<string | null> {
   try {
     const { stdout } = await execCommand("git", ["-C", dirPath, "remote", "get-url", "origin"], {
@@ -111,12 +133,7 @@ export async function scanSubRepos({
 
   const entries = await readdir(resolvedRoot, { withFileTypes: true });
   const candidates = entries
-    .filter((entry) => {
-      if (!entry.isDirectory()) return false;
-      if (entry.name.startsWith(".")) return false;
-      if (entry.name === "node_modules") return false;
-      return true;
-    })
+    .filter((entry) => entry.isDirectory() && !isIgnoredDirName(entry.name))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
     .slice(0, MAX_SCAN_ENTRIES);
 
@@ -130,13 +147,17 @@ export async function scanSubRepos({
       const entry = candidates[index];
       if (!entry) continue;
       const childPath = path.join(resolvedRoot, entry.name);
-      const isGit = await hasGitMarker(childPath);
+      const [isGit, hasChildren] = await Promise.all([
+        hasGitMarker(childPath),
+        hasChildGitRepo(childPath),
+      ]);
       const remoteKey = isGit ? await readOriginRemoteKey(childPath) : null;
       results[index] = {
         name: entry.name,
         path: childPath,
         remoteKey,
         isGit,
+        hasChildren,
       };
     }
   }

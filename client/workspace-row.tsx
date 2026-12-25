@@ -8,6 +8,7 @@ import {
   type WorkspaceRef,
 } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { resolveWorkspaceDisplayLabel } from "../shared/directory-tree";
 import { StatusDot } from "./status-dot";
 import { webContextMenuProps, type ContextMenuPosition } from "./web";
 
@@ -60,7 +61,21 @@ export function WorkspaceRow({
     [reference, view.navigation],
   );
 
-  const label = workspace ? (workspace.title ?? workspace.name) : "";
+  const display = useMemo(
+    () =>
+      workspace
+        ? resolveWorkspaceDisplayLabel({
+            title: workspace.title,
+            name: workspace.name,
+            projectDisplayName: workspace.projectDisplayName,
+            directory: workspace.directory,
+            branch: workspace.branch,
+          })
+        : { label: "", isUntitledFallback: false },
+    [workspace],
+  );
+  const label = display.label;
+  const rawTitle = workspace?.title?.trim() ?? "";
   const isPinned = Boolean(workspace?.pinnedAt);
   const directory = workspace?.directory ?? "";
   const branch = workspace?.branch ?? null;
@@ -68,13 +83,13 @@ export function WorkspaceRow({
 
   const buildSnapshot = useCallback(
     (): WorkspaceMenuSnapshot => ({
-      title: label,
+      title: rawTitle || (display.isUntitledFallback ? "" : label),
       pinned: isPinned,
       directory,
       branch,
       labels: labels ?? [],
     }),
-    [branch, directory, isPinned, label, labels],
+    [branch, directory, display.isUntitledFallback, isPinned, label, labels, rawTitle],
   );
 
   const handleLongPress = useCallback(() => {
@@ -108,12 +123,19 @@ export function WorkspaceRow({
 
   const titleStyle = useMemo(
     () => ({
-      color: view.theme.colors.foreground,
+      color: display.isUntitledFallback
+        ? view.theme.colors.foregroundMuted
+        : view.theme.colors.foreground,
       fontSize: view.theme.fontSize?.sm ?? 12,
       lineHeight: 16,
       flexShrink: 1,
     }),
-    [view.theme.colors.foreground, view.theme.fontSize?.sm],
+    [
+      display.isUntitledFallback,
+      view.theme.colors.foreground,
+      view.theme.colors.foregroundMuted,
+      view.theme.fontSize?.sm,
+    ],
   );
 
   const metaStyle = useMemo(
@@ -143,7 +165,7 @@ export function WorkspaceRow({
   if (showProjectName && workspace.projectDisplayName) {
     metaParts.push(workspace.projectDisplayName);
   }
-  if (workspace.branch) {
+  if (workspace.branch && workspace.branch !== display.label) {
     metaParts.push(workspace.branch);
   }
   if (workspace.indicator !== "done" && workspace.indicatorLabel) {

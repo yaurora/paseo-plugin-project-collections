@@ -8,18 +8,24 @@ import type {
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import {
+  isStrictParentPath,
+  normalizePathForContainment,
   projectBindingKey,
   type HostProjectRecord,
   type LogicalCollection,
+  type LogicalSubProject,
 } from "../shared/aggregate";
+import { buildNormalizedPathSet } from "../shared/directory-tree";
 import type { WorkspaceSortMode } from "../shared/settings";
 import { resolveCollectionColor } from "./colors";
+import { DiscoveredDirList, type DiscoveredDirTarget } from "./discovered-dirs";
 import {
   ProjectBranch,
   TopLevelGroup,
   type ProjectContextMenuTarget,
 } from "./project-branch";
 import { GroupStatusDot } from "./status-dot";
+import { pickScanPlacement, type SubReposCache } from "./use-sub-repos";
 import { webContextMenuProps, type ContextMenuPosition } from "./web";
 import type { WorkspaceMenuSnapshot } from "./workspace-row";
 
@@ -27,10 +33,14 @@ export function CollectionSection({
   collection,
   projectRefsByKey,
   hostsById,
+  activeHostId,
   view,
   collapsed,
   topLevelCollapsed,
   collapsedSubProjects,
+  expandedDiscoveredDirs,
+  collapsedDiscoveredDirs,
+  scanCache,
   workspaceSort,
   showBackground,
   showEmptyProjects,
@@ -40,20 +50,27 @@ export function CollectionSection({
   onToggleCollection,
   onToggleTopLevel,
   onToggleSubProject,
+  onToggleDiscoveredDir,
   onCreateInCollection,
   onCreateFromPlacements,
+  onCreateAtDiscoveredDir,
   onEditCollection,
   onOpenCollectionContextMenu,
   onOpenProjectContextMenu,
+  onOpenDiscoveredContextMenu,
   onOpenWorkspaceContextMenu,
 }: {
   collection: LogicalCollection;
   projectRefsByKey: ReadonlyMap<string, ProjectRef>;
   hostsById: ReadonlyMap<string, PluginHostSummary>;
+  activeHostId: string | null;
   view: PluginSidebarViewProps;
   collapsed: boolean;
   topLevelCollapsed: boolean;
   collapsedSubProjects: ReadonlySet<string>;
+  expandedDiscoveredDirs: ReadonlySet<string>;
+  collapsedDiscoveredDirs: ReadonlySet<string>;
+  scanCache: SubReposCache;
   workspaceSort: WorkspaceSortMode;
   showBackground: boolean;
   showEmptyProjects: boolean;
@@ -63,8 +80,10 @@ export function CollectionSection({
   onToggleCollection(collectionId: string): void;
   onToggleTopLevel(collectionId: string): void;
   onToggleSubProject(subProjectId: string): void;
+  onToggleDiscoveredDir(dirPath: string, currentlyExpanded: boolean): void;
   onCreateInCollection(collection: LogicalCollection): void;
   onCreateFromPlacements(placements: readonly HostProjectRecord[], label: string): void;
+  onCreateAtDiscoveredDir(target: DiscoveredDirTarget): void;
   onEditCollection(collection: LogicalCollection): void;
   onOpenCollectionContextMenu(
     collection: LogicalCollection,
@@ -72,6 +91,10 @@ export function CollectionSection({
   ): void;
   onOpenProjectContextMenu(
     target: ProjectContextMenuTarget,
+    anchor: ContextMenuPosition | null,
+  ): void;
+  onOpenDiscoveredContextMenu(
+    target: DiscoveredDirTarget,
     anchor: ContextMenuPosition | null,
   ): void;
   onOpenWorkspaceContextMenu(
@@ -157,6 +180,81 @@ export function CollectionSection({
     [view.theme.colors.foregroundMuted, view.theme.fontSize?.sm],
   );
 
+  const scanPlacement = useMemo(
+    () => pickScanPlacement(collection.topLevelPlacements, activeHostId),
+    [activeHostId, collection.topLevelPlacements],
+  );
+  const registeredPaths = useMemo(
+    () =>
+      buildNormalizedPathSet([
+        ...collection.topLevelPlacements.map((p) => p.rootPath),
+        ...collection.subProjects.flatMap((sub) => sub.placements.map((p) => p.rootPath)),
+      ]),
+    [collection.subProjects, collection.topLevelPlacements],
+  );
+  const registeredRemotes = useMemo(
+    () => new Set(collection.childRemoteKeys),
+    [collection.childRemoteKeys],
+  );
+
+  // Nest child sub-projects under their enclosing parent sub-project inside the collection
+  // (e.g. PaseoTools -> agentmesh) instead of listing them as flat siblings.
+  // Plain non-git leaf subdirectories inside an umbrella collection (e.g. docs/)
+  // are not shown as peer projects; any existing workspaces fold into Top-level.
+  const { primarySubProjects, foldedTopLevelPlacements, nestedByParentId } = useMemo(() => {
+    const nested = new Map<string, LogicalSubProject[]>();
+    const childIds = new Set<string>();
+    const subs = collection.subProjects;
+
+    for (const candidate of subs) {
+      let bestParent: LogicalSubProject | null = null;
+      let bestLen = -1;
+      for (const potentialParent of subs) {
+        if (potentialParent.id === candidate.id) continue;
+        for (const cp of candidate.placements) {
+          for (const pp of potentialParent.placements) {
+            if (cp.hostId !== pp.hostId) continue;
+            if (!isStrictParentPath(pp.rootPath, cp.rootPath)) continue;
+            const len = normalizePathForContainment(pp.rootPath).length;
+            if (len > bestLen) {
+              bestLen = len;
+              bestParent = potentialParent;
+            }
+          }
+        }
+      }
+      if (bestParent) {
+        childIds.add(candidate.id);
+        const bucket = nested.get(bestParent.id);
+        if (bucket) {
+          bucket.push(candidate);
+        } else {
+          nested.set(bestParent.id, [candidate]);
+        }
+      }
+    }
+
+    const roots = subs.filter((sub) => !childIds.has(sub.id));
+    const hasUmbrellaRoot = collection.topLevelPlacements.length > 0;
+    const primary: LogicalSubProject[] = [];
+    const foldedPlacements: HostProjectRecord[] = [];
+    for (const sub of roots) {
+      const isGit = sub.placements.some((p) => p.kind === "git");
+      const hasNested = (nested.get(sub.id)?.length ?? 0) > 0;
+      if (!isGit && !hasNested && hasUmbrellaRoot) {
+        foldedPlacements.push(...sub.placements);
+      } else {
+        primary.push(sub);
+      }
+    }
+
+    return {
+      primarySubProjects: primary,
+      foldedTopLevelPlacements: foldedPlacements,
+      nestedByParentId: nested,
+    };
+  }, [collection.subProjects, collection.topLevelPlacements.length]);
+
   const hasSearch = searchQuery.trim().length > 0;
   const subQuery = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -219,6 +317,7 @@ export function CollectionSection({
           <TopLevelGroup
             collectionId={collection.id}
             placements={collection.topLevelPlacements}
+            extraDisplayPlacements={foldedTopLevelPlacements}
             projectRefsByKey={projectRefsByKey}
             hostsById={hostsById}
             view={view}
@@ -233,26 +332,57 @@ export function CollectionSection({
             onOpenProjectContextMenu={onOpenProjectContextMenu}
             onOpenWorkspaceContextMenu={onOpenWorkspaceContextMenu}
           />
-          {collection.subProjects.map((sub) => (
+          {primarySubProjects.map((sub) => (
             <ProjectBranch
               key={sub.id}
               project={sub}
               projectRefsByKey={projectRefsByKey}
               hostsById={hostsById}
+              activeHostId={activeHostId}
               view={view}
               collapsed={hasSearch ? false : collapsedSubProjects.has(sub.id)}
               indentLevel="sub"
+              nestedSubProjects={nestedByParentId.get(sub.id)}
+              collapsedSubProjects={collapsedSubProjects}
+              extraRegisteredPaths={registeredPaths}
+              extraRegisteredRemotes={registeredRemotes}
+              expandedDiscoveredDirs={expandedDiscoveredDirs}
+              collapsedDiscoveredDirs={collapsedDiscoveredDirs}
+              scanCache={scanCache}
               workspaceSort={workspaceSort}
               showBackground={showBackground}
               showEmptyProjects={showEmptyProjects}
               showHostBadge={showHostBadge}
               searchQuery={subQuery}
               onToggleCollapse={onToggleSubProject}
+              onToggleDiscoveredDir={onToggleDiscoveredDir}
               onCreate={onCreateFromPlacements}
+              onCreateAtDiscoveredDir={onCreateAtDiscoveredDir}
               onOpenProjectContextMenu={onOpenProjectContextMenu}
+              onOpenDiscoveredContextMenu={onOpenDiscoveredContextMenu}
               onOpenWorkspaceContextMenu={onOpenWorkspaceContextMenu}
             />
           ))}
+          {scanPlacement && scanPlacement.isHostOnline ? (
+            <DiscoveredDirList
+              rootPath={scanPlacement.rootPath}
+              parentKind={scanPlacement.kind}
+              isCollectionRoot
+              hostId={scanPlacement.hostId}
+              hostLabel={scanPlacement.hostLabel}
+              indent={18}
+              searchQuery={subQuery}
+              registeredPaths={registeredPaths}
+              registeredRemotes={registeredRemotes}
+              expandedDirs={expandedDiscoveredDirs}
+              collapsedDirs={collapsedDiscoveredDirs}
+              scanCache={scanCache}
+              view={view}
+              onToggleExpand={onToggleDiscoveredDir}
+              onCreateAtDir={onCreateAtDiscoveredDir}
+              onOpenContextMenu={onOpenDiscoveredContextMenu}
+            />
+          ) : null}
         </View>
       ) : null}
     </View>

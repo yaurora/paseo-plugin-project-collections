@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
+  getPaseoClient,
   openExternalUrl,
   usePaseo,
   useRpc,
@@ -12,6 +13,7 @@ import {
 import { copyText, Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import {
   buildProjectCollections,
+  normalizePathForContainment,
   projectBindingKey,
   type HostProjectRecord,
   type LogicalCollection,
@@ -28,6 +30,7 @@ import { CollectionSection } from "./collection-section";
 import { resolveCollectionColor } from "./colors";
 import { FloatingContextMenu, type ContextMenuItemEntry } from "./context-menu";
 import { CreateModal, type CreateModalTarget } from "./create-modal";
+import type { DiscoveredDirTarget } from "./discovered-dirs";
 import { ManageCollectionModal, type ManageModalState } from "./manage-modal";
 import { ProjectBranch, type ProjectContextMenuTarget } from "./project-branch";
 import {
@@ -39,6 +42,7 @@ import {
 } from "./session-modals";
 import { GroupStatusDot } from "./status-dot";
 import { ProjectSnapshotFallbacks, useAggregatedProjects } from "./use-project-keys";
+import { pickScanPlacement, useSubReposCache } from "./use-sub-repos";
 import type { ContextMenuPosition } from "./web";
 import {
   WorkspaceForceArchiveModal,
@@ -79,6 +83,11 @@ type ActiveContextMenu =
       anchor: ContextMenuPosition | null;
     }
   | {
+      kind: "discovered";
+      target: DiscoveredDirTarget;
+      anchor: ContextMenuPosition | null;
+    }
+  | {
       kind: "workspace";
       target: WorkspaceTarget;
       anchor: ContextMenuPosition | null;
@@ -96,6 +105,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
   const hostSettings = useSettings(collectionsConfig);
   const viewSettings = useSettings(sidebarViewState);
   const aggregated = useAggregatedProjects();
+  const scanCache = useSubReposCache();
   const [searchQuery, setSearchQuery] = useState("");
   const [createTarget, setCreateTarget] = useState<CreateModalTarget | null>(null);
   const [manageState, setManageState] = useState<ManageModalState | null>(null);
@@ -144,6 +154,14 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
   const collapsedSections = useMemo(
     () => new Set(localState.collapsedSections),
     [localState.collapsedSections],
+  );
+  const expandedDiscoveredDirs = useMemo(
+    () => new Set(localState.expandedDiscoveredDirs),
+    [localState.expandedDiscoveredDirs],
+  );
+  const collapsedDiscoveredDirs = useMemo(
+    () => new Set(localState.collapsedDiscoveredDirs),
+    [localState.collapsedDiscoveredDirs],
   );
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -216,12 +234,113 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
     [localState.collapsedSections, updateLocalState],
   );
 
+  const handleToggleDiscoveredDir = useCallback(
+    (dirPath: string, currentlyExpanded: boolean) => {
+      const normalized = normalizePathForContainment(dirPath);
+      if (!normalized) return;
+      if (currentlyExpanded) {
+        updateLocalState({
+          expandedDiscoveredDirs: localState.expandedDiscoveredDirs.filter(
+            (item) => item !== normalized,
+          ),
+          collapsedDiscoveredDirs: localState.collapsedDiscoveredDirs.includes(normalized)
+            ? localState.collapsedDiscoveredDirs
+            : [...localState.collapsedDiscoveredDirs, normalized],
+        });
+      } else {
+        updateLocalState({
+          collapsedDiscoveredDirs: localState.collapsedDiscoveredDirs.filter(
+            (item) => item !== normalized,
+          ),
+          expandedDiscoveredDirs: localState.expandedDiscoveredDirs.includes(normalized)
+            ? localState.expandedDiscoveredDirs
+            : [...localState.expandedDiscoveredDirs, normalized],
+        });
+      }
+    },
+    [
+      localState.collapsedDiscoveredDirs,
+      localState.expandedDiscoveredDirs,
+      updateLocalState,
+    ],
+  );
+
+  const createWorkspaceDirectlyAtDir = useCallback(
+    async (target: DiscoveredDirTarget) => {
+      const existing = aggregated.records.find(
+        (p) =>
+          p.hostId === target.hostId &&
+          normalizePathForContainment(p.rootPath) === normalizePathForContainment(target.path),
+      );
+      if (existing && existing.isHostOnline) {
+        const ref = aggregated.projectRefsByKey.get(
+          projectBindingKey(existing.hostId, existing.projectId),
+        );
+        if (ref) {
+          view.navigation.openProject(ref);
+          return;
+        }
+      }
+      try {
+        let client: ReturnType<typeof getPaseoClient> | typeof paseo = paseo;
+        try {
+          client = getPaseoClient(target.hostId);
+        } catch {
+          client = paseo;
+        }
+        const created = await client.workspaces.create({
+          source: { kind: "directory", path: target.path },
+        });
+        toast.show(`Created workspace for ${target.name}`, { variant: "success" });
+        aggregated.refreshProjectKeys();
+        if (created?.id) {
+          view.navigation.openWorkspace({
+            kind: "workspace",
+            hostId: target.hostId,
+            id: created.id,
+            key: JSON.stringify([target.hostId, created.id]),
+          });
+        }
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : String(error));
+      }
+    },
+    [aggregated, paseo.workspaces, toast, view.navigation],
+  );
+
+  const handleCreateAtDiscoveredDir = useCallback(
+    (target: DiscoveredDirTarget) => {
+      if (!target.isGit && target.hasChildren) {
+        setCreateTarget({
+          kind: "directory",
+          label: target.name,
+          hostId: target.hostId,
+          hostLabel: target.hostLabel,
+          rootPath: target.path,
+          isGit: target.isGit,
+        });
+        return;
+      }
+      void createWorkspaceDirectlyAtDir(target);
+    },
+    [createWorkspaceDirectlyAtDir],
+  );
+
   const handleCreateFromPlacements = useCallback(
     (placements: readonly HostProjectRecord[], label: string) => {
       const online = placements.filter((p) => p.isHostOnline);
       if (online.length === 1) {
+        const only = online[0]!;
+        const scanEntry = scanCache.getScan(only.rootPath);
+        const hasKnownGitChildren =
+          scanEntry?.status === "ready" &&
+          scanEntry.items.some((repo) => repo.isGit);
+        if (hasKnownGitChildren) {
+          setCreateTarget({ kind: "placements", label, placements });
+          return;
+        }
         const ref = aggregated.projectRefsByKey.get(
-          projectBindingKey(online[0]!.hostId, online[0]!.projectId),
+          projectBindingKey(only.hostId, only.projectId),
         );
         if (ref) {
           view.navigation.openProject(ref);
@@ -230,7 +349,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
       }
       setCreateTarget({ kind: "placements", label, placements });
     },
-    [aggregated.projectRefsByKey, view.navigation],
+    [aggregated.projectRefsByKey, scanCache, view.navigation],
   );
 
   const handleCreateInCollection = useCallback((collection: LogicalCollection) => {
@@ -251,6 +370,13 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
   const handleOpenProjectContextMenu = useCallback(
     (target: ProjectContextMenuTarget, anchor: ContextMenuPosition | null) => {
       setContextMenu({ kind: "project", target, anchor });
+    },
+    [],
+  );
+
+  const handleOpenDiscoveredContextMenu = useCallback(
+    (target: DiscoveredDirTarget, anchor: ContextMenuPosition | null) => {
+      setContextMenu({ kind: "discovered", target, anchor });
     },
     [],
   );
@@ -333,8 +459,9 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
 
   const handleRefresh = useCallback(() => {
     aggregated.refreshProjectKeys();
-    toast.show("Refreshed project fingerprints", { variant: "info" });
-  }, [aggregated, toast]);
+    scanCache.clearAll();
+    toast.show("Refreshed project fingerprints and folder scans", { variant: "info" });
+  }, [aggregated, scanCache, toast]);
 
   const handleSetCollectionChildrenCollapsed = useCallback(
     (collection: LogicalCollection, collapse: boolean) => {
@@ -500,9 +627,59 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
       return { title: target.snapshot.title || "Workspace", items };
     }
 
+    if (contextMenu.kind === "discovered") {
+      const { target } = contextMenu;
+      const opensLevelPicker = !target.isGit && target.hasChildren;
+      const items: ContextMenuItemEntry[] = [
+        {
+          kind: "item",
+          id: "new-session-here",
+          label: "New session here",
+          icon: "Plus",
+          onSelect: () => void createWorkspaceDirectlyAtDir(target),
+        },
+      ];
+      if (target.hasChildren) {
+        items.push({
+          kind: "item",
+          id: "new-session-level",
+          label: opensLevelPicker
+            ? "New session (choose level)…"
+            : "Browse subdirectories…",
+          icon: "Layers",
+          onSelect: () =>
+            setCreateTarget({
+              kind: "directory",
+              label: target.name,
+              hostId: target.hostId,
+              hostLabel: target.hostLabel,
+              rootPath: target.path,
+              isGit: target.isGit,
+            }),
+        });
+      }
+      items.push(
+        {
+          kind: "item",
+          id: "copy-path",
+          label: "Copy path",
+          icon: "Copy",
+          onSelect: () => void handleCopyText(target.path, "Copied folder path"),
+        },
+        {
+          kind: "item",
+          id: "open-folder",
+          label: "Open in File Manager",
+          icon: "FolderOpen",
+          onSelect: () => void handleOpenFolder(target.path),
+        },
+      );
+      return { title: target.name, items };
+    }
+
     if (contextMenu.kind === "project") {
       const { target } = contextMenu;
-      const primary = pickPrimaryPlacement(target.placements, activeHostId);
+      const primary = pickScanPlacement(target.placements, activeHostId);
       const items: ContextMenuItemEntry[] = [
         {
           kind: "item",
@@ -513,6 +690,23 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
           onSelect: () => handleCreateFromPlacements(target.placements, target.label),
         },
       ];
+      if (primary && primary.isHostOnline) {
+        items.push({
+          kind: "item",
+          id: "browse-levels",
+          label: "New session (choose level)…",
+          icon: "Layers",
+          onSelect: () =>
+            setCreateTarget({
+              kind: "directory",
+              label: target.label,
+              hostId: primary.hostId,
+              hostLabel: primary.hostLabel,
+              rootPath: primary.rootPath,
+              isGit: primary.kind === "git",
+            }),
+        });
+      }
       if (target.placements.length === 1 && primary) {
         items.push({
           kind: "item",
@@ -656,6 +850,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
   }, [
     activeHostId,
     contextMenu,
+    createWorkspaceDirectlyAtDir,
     handleArchiveWorkspace,
     handleCopyText,
     handleCreateFromPlacements,
@@ -941,10 +1136,14 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
             collection={collection}
             projectRefsByKey={aggregated.projectRefsByKey}
             hostsById={aggregated.hostsById}
+            activeHostId={activeHostId}
             view={view}
             collapsed={collapsedCollections.has(collection.id)}
             topLevelCollapsed={collapsedTopLevels.has(collection.id)}
             collapsedSubProjects={collapsedSubProjects}
+            expandedDiscoveredDirs={expandedDiscoveredDirs}
+            collapsedDiscoveredDirs={collapsedDiscoveredDirs}
+            scanCache={scanCache}
             workspaceSort={config.workspaceSort}
             showBackground={config.showBackground}
             showEmptyProjects={config.showEmptyProjects}
@@ -954,11 +1153,14 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
             onToggleCollection={handleToggleCollection}
             onToggleTopLevel={handleToggleTopLevel}
             onToggleSubProject={handleToggleSubProject}
+            onToggleDiscoveredDir={handleToggleDiscoveredDir}
             onCreateInCollection={handleCreateInCollection}
             onCreateFromPlacements={handleCreateFromPlacements}
+            onCreateAtDiscoveredDir={handleCreateAtDiscoveredDir}
             onEditCollection={handleEditCollection}
             onOpenCollectionContextMenu={handleOpenCollectionContextMenu}
             onOpenProjectContextMenu={handleOpenProjectContextMenu}
+            onOpenDiscoveredContextMenu={handleOpenDiscoveredContextMenu}
             onOpenWorkspaceContextMenu={handleOpenWorkspaceContextMenu}
           />
         ))}
@@ -984,19 +1186,26 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
                     project={project}
                     projectRefsByKey={aggregated.projectRefsByKey}
                     hostsById={aggregated.hostsById}
+                    activeHostId={activeHostId}
                     view={view}
                     collapsed={
                       searchQuery.trim().length > 0 ? false : collapsedSubProjects.has(project.id)
                     }
                     indentLevel="standalone"
+                    expandedDiscoveredDirs={expandedDiscoveredDirs}
+                    collapsedDiscoveredDirs={collapsedDiscoveredDirs}
+                    scanCache={scanCache}
                     workspaceSort={config.workspaceSort}
                     showBackground={config.showBackground}
                     showEmptyProjects={config.showEmptyProjects}
                     showHostBadge={showHostBadge}
                     searchQuery={searchQuery}
                     onToggleCollapse={handleToggleSubProject}
+                    onToggleDiscoveredDir={handleToggleDiscoveredDir}
                     onCreate={handleCreateFromPlacements}
+                    onCreateAtDiscoveredDir={handleCreateAtDiscoveredDir}
                     onOpenProjectContextMenu={handleOpenProjectContextMenu}
+                    onOpenDiscoveredContextMenu={handleOpenDiscoveredContextMenu}
                     onOpenWorkspaceContextMenu={handleOpenWorkspaceContextMenu}
                   />
                 ))
@@ -1056,8 +1265,10 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
       />
       <CreateModal
         target={createTarget}
+        allProjects={aggregated.records}
         projectRefsByKey={aggregated.projectRefsByKey}
         activeHostId={activeHostId}
+        scanCache={scanCache}
         view={view}
         onCreated={aggregated.refreshProjectKeys}
         onClose={() => setCreateTarget(null)}

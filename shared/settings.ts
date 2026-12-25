@@ -85,6 +85,8 @@ export const SidebarViewStateSchema = z.object({
   collapsedTopLevels: z.array(z.string()).default([]),
   collapsedSubProjects: z.array(z.string()).default([]),
   collapsedSections: z.array(z.string()).default([]),
+  expandedDiscoveredDirs: z.array(z.string()).default([]),
+  collapsedDiscoveredDirs: z.array(z.string()).default([]),
 });
 
 export type SidebarViewStateValues = z.infer<typeof SidebarViewStateSchema>;
@@ -95,6 +97,8 @@ export const DEFAULT_SIDEBAR_VIEW_STATE: SidebarViewStateValues = {
   collapsedTopLevels: [],
   collapsedSubProjects: [],
   collapsedSections: [],
+  expandedDiscoveredDirs: [],
+  collapsedDiscoveredDirs: [],
 };
 
 export const sidebarViewState = defineSettings({

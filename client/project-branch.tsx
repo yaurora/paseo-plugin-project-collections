@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   useWorkspaces,
@@ -13,8 +13,15 @@ import {
   type HostProjectRecord,
   type LogicalSubProject,
 } from "../shared/aggregate";
+import {
+  buildNormalizedPathSet,
+  filterVisibleChildDirs,
+  shouldAutoScanInSidebar,
+} from "../shared/directory-tree";
 import type { WorkspaceSortMode } from "../shared/settings";
+import { DiscoveredDirList, type DiscoveredDirTarget } from "./discovered-dirs";
 import { GroupStatusDot } from "./status-dot";
+import { pickScanPlacement, type SubReposCache } from "./use-sub-repos";
 import { webContextMenuProps, type ContextMenuPosition } from "./web";
 import { WorkspaceRow, type WorkspaceMenuSnapshot } from "./workspace-row";
 
@@ -94,6 +101,7 @@ function resolvePrimaryRef(
 export function TopLevelGroup({
   collectionId,
   placements,
+  extraDisplayPlacements = [],
   projectRefsByKey,
   hostsById,
   view,
@@ -110,6 +118,7 @@ export function TopLevelGroup({
 }: {
   collectionId: string;
   placements: readonly HostProjectRecord[];
+  extraDisplayPlacements?: readonly HostProjectRecord[];
   projectRefsByKey: ReadonlyMap<string, ProjectRef>;
   hostsById: ReadonlyMap<string, PluginHostSummary>;
   view: PluginSidebarViewProps;
@@ -131,14 +140,21 @@ export function TopLevelGroup({
     anchor: ContextMenuPosition | null,
   ): void;
 }) {
+  const displayPlacements = useMemo(
+    () =>
+      extraDisplayPlacements.length > 0
+        ? [...placements, ...extraDisplayPlacements]
+        : placements,
+    [extraDisplayPlacements, placements],
+  );
   const placementKeys = useMemo(() => {
     const set = new Set<string>();
-    for (const p of placements) set.add(projectBindingKey(p.hostId, p.projectId));
+    for (const p of displayPlacements) set.add(projectBindingKey(p.hostId, p.projectId));
     return set;
-  }, [placements]);
+  }, [displayPlacements]);
   const hasDistinctProjectNames = useMemo(
-    () => new Set(placements.map((p) => p.displayName)).size > 1,
-    [placements],
+    () => new Set(displayPlacements.map((p) => p.displayName)).size > 1,
+    [displayPlacements],
   );
 
   const workspaces = useSortedProjectWorkspaces({
@@ -268,34 +284,61 @@ export function ProjectBranch({
   project,
   projectRefsByKey,
   hostsById,
+  activeHostId,
   view,
   collapsed,
   indentLevel,
+  indentOffset = 0,
+  nestedSubProjects = [],
+  collapsedSubProjects,
+  extraRegisteredPaths,
+  extraRegisteredRemotes,
+  expandedDiscoveredDirs,
+  collapsedDiscoveredDirs,
+  scanCache,
   workspaceSort,
   showBackground,
   showEmptyProjects,
   showHostBadge,
   searchQuery,
   onToggleCollapse,
+  onToggleDiscoveredDir,
   onCreate,
+  onCreateAtDiscoveredDir,
   onOpenProjectContextMenu,
+  onOpenDiscoveredContextMenu,
   onOpenWorkspaceContextMenu,
 }: {
   project: LogicalSubProject;
   projectRefsByKey: ReadonlyMap<string, ProjectRef>;
   hostsById: ReadonlyMap<string, PluginHostSummary>;
+  activeHostId: string | null;
   view: PluginSidebarViewProps;
   collapsed: boolean;
   indentLevel: "sub" | "standalone";
+  indentOffset?: number;
+  nestedSubProjects?: readonly LogicalSubProject[];
+  collapsedSubProjects?: ReadonlySet<string>;
+  extraRegisteredPaths?: ReadonlySet<string>;
+  extraRegisteredRemotes?: ReadonlySet<string>;
+  expandedDiscoveredDirs: ReadonlySet<string>;
+  collapsedDiscoveredDirs: ReadonlySet<string>;
+  scanCache: SubReposCache;
   workspaceSort: WorkspaceSortMode;
   showBackground: boolean;
   showEmptyProjects: boolean;
   showHostBadge: boolean;
   searchQuery: string;
   onToggleCollapse(projectId: string): void;
+  onToggleDiscoveredDir(dirPath: string, currentlyExpanded: boolean): void;
   onCreate(placements: readonly HostProjectRecord[], label: string): void;
+  onCreateAtDiscoveredDir(target: DiscoveredDirTarget): void;
   onOpenProjectContextMenu(
     target: ProjectContextMenuTarget,
+    anchor: ContextMenuPosition | null,
+  ): void;
+  onOpenDiscoveredContextMenu(
+    target: DiscoveredDirTarget,
     anchor: ContextMenuPosition | null,
   ): void;
   onOpenWorkspaceContextMenu(
@@ -309,6 +352,14 @@ export function ProjectBranch({
     for (const p of project.placements) set.add(projectBindingKey(p.hostId, p.projectId));
     return set;
   }, [project.placements]);
+  const dotProjectKeys = useMemo(() => {
+    if (nestedSubProjects.length === 0) return placementKeys;
+    const set = new Set(placementKeys);
+    for (const child of nestedSubProjects) {
+      for (const p of child.placements) set.add(projectBindingKey(p.hostId, p.projectId));
+    }
+    return set;
+  }, [nestedSubProjects, placementKeys]);
 
   const workspaces = useSortedProjectWorkspaces({
     placementKeys,
@@ -326,6 +377,61 @@ export function ProjectBranch({
     () => new Set(project.placements.map((p) => p.hostId)).size,
     [project.placements],
   );
+
+  const scanPlacement = useMemo(
+    () => pickScanPlacement(project.placements, activeHostId),
+    [activeHostId, project.placements],
+  );
+
+  const shouldShowDiscovered = Boolean(
+    scanPlacement &&
+      scanPlacement.isHostOnline &&
+      shouldAutoScanInSidebar({ isCollectionRoot: false, kind: scanPlacement.kind }),
+  );
+
+  useEffect(() => {
+    if (!shouldShowDiscovered || !scanPlacement) return;
+    if (collapsed && !searchQuery.trim()) return;
+    scanCache.ensureScan(scanPlacement.rootPath);
+  }, [collapsed, scanCache, scanPlacement, searchQuery, shouldShowDiscovered]);
+
+  const registeredPaths = useMemo(() => {
+    const set = buildNormalizedPathSet(project.placements.map((p) => p.rootPath));
+    if (extraRegisteredPaths) {
+      for (const p of extraRegisteredPaths) set.add(p);
+    }
+    for (const child of nestedSubProjects) {
+      for (const p of buildNormalizedPathSet(child.placements.map((cp) => cp.rootPath))) {
+        set.add(p);
+      }
+    }
+    return set;
+  }, [extraRegisteredPaths, nestedSubProjects, project.placements]);
+  const registeredRemotes = useMemo(() => {
+    const set = new Set<string>();
+    if (extraRegisteredRemotes) {
+      for (const r of extraRegisteredRemotes) set.add(r);
+    }
+    for (const child of nestedSubProjects) {
+      if (child.remoteKey) set.add(child.remoteKey);
+    }
+    return set;
+  }, [extraRegisteredRemotes, nestedSubProjects]);
+
+  const hasDiscoveredChildren = useMemo(() => {
+    if (!scanPlacement || !shouldShowDiscovered) return false;
+    const entry = scanCache.getScan(scanPlacement.rootPath);
+    if (!entry || entry.status !== "ready") return false;
+    return (
+      filterVisibleChildDirs({
+        parentKind: scanPlacement.kind,
+        isCollectionRoot: false,
+        scanned: entry.items,
+        registeredPaths,
+        registeredRemotes,
+      }).length > 0
+    );
+  }, [registeredPaths, registeredRemotes, scanCache, scanPlacement, shouldShowDiscovered]);
 
   const matchesNameQuery = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -365,8 +471,8 @@ export function ProjectBranch({
     [indentLevel, onOpenProjectContextMenu, project.displayName, project.placements],
   );
 
-  const leftPad = indentLevel === "sub" ? 18 : 10;
-  const rowIndent = indentLevel === "sub" ? 34 : 26;
+  const leftPad = (indentLevel === "sub" ? 18 : 10) + indentOffset;
+  const rowIndent = (indentLevel === "sub" ? 34 : 26) + indentOffset;
 
   const headerStyle = useMemo(
     () => [
@@ -398,8 +504,13 @@ export function ProjectBranch({
   );
 
   const hasQuery = searchQuery.trim().length > 0;
-  if (hasQuery && workspaces.length === 0 && !matchesNameQuery) return null;
-  if (!hasQuery && !showEmptyProjects && workspaces.length === 0) return null;
+  const hasVisibleBranchChildren = hasDiscoveredChildren || nestedSubProjects.length > 0;
+  if (hasQuery && workspaces.length === 0 && !matchesNameQuery && !hasVisibleBranchChildren) {
+    return null;
+  }
+  if (!hasQuery && !showEmptyProjects && workspaces.length === 0 && !hasVisibleBranchChildren) {
+    return null;
+  }
 
   return (
     <View>
@@ -427,7 +538,7 @@ export function ProjectBranch({
           {uniqueHostCount > 1 ? <Text style={metaStyle}>· {uniqueHostCount}h</Text> : null}
           {collapsed ? (
             <GroupStatusDot
-              projectKeys={placementKeys}
+              projectKeys={dotProjectKeys}
               showBackground={showBackground}
               theme={view.theme}
             />
@@ -456,6 +567,60 @@ export function ProjectBranch({
             />
           ))
         : null}
+      {!collapsed
+        ? nestedSubProjects.map((child) => (
+            <ProjectBranch
+              key={child.id}
+              project={child}
+              projectRefsByKey={projectRefsByKey}
+              hostsById={hostsById}
+              activeHostId={activeHostId}
+              view={view}
+              collapsed={
+                hasQuery ? false : (collapsedSubProjects?.has(child.id) ?? false)
+              }
+              indentLevel={indentLevel}
+              indentOffset={indentOffset + 14}
+              collapsedSubProjects={collapsedSubProjects}
+              extraRegisteredPaths={registeredPaths}
+              extraRegisteredRemotes={registeredRemotes}
+              expandedDiscoveredDirs={expandedDiscoveredDirs}
+              collapsedDiscoveredDirs={collapsedDiscoveredDirs}
+              scanCache={scanCache}
+              workspaceSort={workspaceSort}
+              showBackground={showBackground}
+              showEmptyProjects={showEmptyProjects}
+              showHostBadge={showHostBadge}
+              searchQuery={searchQuery}
+              onToggleCollapse={onToggleCollapse}
+              onToggleDiscoveredDir={onToggleDiscoveredDir}
+              onCreate={onCreate}
+              onCreateAtDiscoveredDir={onCreateAtDiscoveredDir}
+              onOpenProjectContextMenu={onOpenProjectContextMenu}
+              onOpenDiscoveredContextMenu={onOpenDiscoveredContextMenu}
+              onOpenWorkspaceContextMenu={onOpenWorkspaceContextMenu}
+            />
+          ))
+        : null}
+      {!collapsed && shouldShowDiscovered && scanPlacement ? (
+        <DiscoveredDirList
+          rootPath={scanPlacement.rootPath}
+          parentKind={scanPlacement.kind}
+          hostId={scanPlacement.hostId}
+          hostLabel={scanPlacement.hostLabel}
+          indent={rowIndent}
+          searchQuery={searchQuery}
+          registeredPaths={registeredPaths}
+          registeredRemotes={registeredRemotes}
+          expandedDirs={expandedDiscoveredDirs}
+          collapsedDirs={collapsedDiscoveredDirs}
+          scanCache={scanCache}
+          view={view}
+          onToggleExpand={onToggleDiscoveredDir}
+          onCreateAtDir={onCreateAtDiscoveredDir}
+          onOpenContextMenu={onOpenDiscoveredContextMenu}
+        />
+      ) : null}
     </View>
   );
 }

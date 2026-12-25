@@ -340,6 +340,10 @@ export function buildProjectCollections(input: {
   const collectionDrafts: CollectionDraft[] = [];
   const consumedUmbrellaKeys = new Set<string>();
   const explicitlyAssignedProjectKeys = new Set<string>();
+  const umbrellaByParentKey = new Map<string, HostUmbrella>();
+  for (const umbrella of umbrellas) {
+    umbrellaByParentKey.set(umbrella.parentBindingKey, umbrella);
+  }
 
   function attachUmbrella(draft: CollectionDraft, umbrella: HostUmbrella): void {
     draft.topLevelPlacements.push(umbrella.parent);
@@ -447,6 +451,13 @@ export function buildProjectCollections(input: {
         if (topLevelKeys.has(pKey)) continue;
         if (isExcludedByEntry(project, draft.excludedKeys)) continue;
         if (!matchesAnyKey(project, extraKeys)) continue;
+        const matchedUmbrella = umbrellaByParentKey.get(pKey);
+        if (matchedUmbrella && !consumedUmbrellaKeys.has(pKey)) {
+          // Consume the host-local umbrella as a member so its child repos stay inside
+          // this collection instead of spawning a duplicate auto-detected collection.
+          attachUmbrellaAsMember(draft, matchedUmbrella);
+          continue;
+        }
         draft.memberProjects.push(project);
         const remote = extractRemoteKey(project.projectKey);
         if (remote) draft.childRemoteKeys.add(remote);

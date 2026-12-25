@@ -6,6 +6,7 @@ export const ScannedSubRepoSchema = z.object({
   path: z.string(),
   remoteKey: z.string().nullable(),
   isGit: z.boolean(),
+  hasChildren: z.boolean().optional(),
 });
 
 export type ScannedSubRepo = z.infer<typeof ScannedSubRepoSchema>;

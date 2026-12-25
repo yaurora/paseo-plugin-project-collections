@@ -329,4 +329,51 @@ describe("buildProjectCollections", () => {
       "SDLC",
     ]);
   });
+
+  it("absorbs child repos into an explicit collection when a parent directory is attached via extraProjectKeys", () => {
+    const config: CollectionsConfigValues = {
+      ...DEFAULT_COLLECTIONS_CONFIG,
+      collections: [
+        {
+          id: "col_tools",
+          name: "Tools",
+          icon: "Rocket",
+          color: "blue",
+          rootBindings: [],
+          childRemoteKeys: [],
+          extraProjectKeys: [projectBindingKey("mac", "p_tools_dir")],
+          excludedProjectKeys: [],
+        },
+      ],
+    };
+
+    const tree = buildProjectCollections({
+      config,
+      projects: [
+        makeProject({
+          hostId: "mac",
+          projectId: "p_tools_dir",
+          rootPath: "/Users/yang/repos/PaseoTools",
+          kind: "non_git",
+        }),
+        makeProject({
+          hostId: "mac",
+          projectId: "p_agentmesh",
+          rootPath: "/Users/yang/repos/PaseoTools/agentmesh",
+          projectKey: "remote:github.com/acme/agentmesh",
+        }),
+      ],
+    });
+
+    // Must not spawn a second auto-detected PaseoTools collection.
+    expect(tree.collections).toHaveLength(1);
+    const tools = tree.collections[0]!;
+    expect(tools.displayName).toBe("Tools");
+    expect(tools.topLevelPlacements).toHaveLength(0);
+    expect(tools.subProjects.map((s) => s.displayName)).toEqual([
+      "agentmesh",
+      "PaseoTools",
+    ]);
+    expect(tree.standaloneProjects).toHaveLength(0);
+  });
 });
