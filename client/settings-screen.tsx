@@ -1,6 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useSettings, type PluginSurfaceProps, type SettingsState } from "@getpaseo/plugin/client";
+import {
+  useSettings,
+  useTranslation,
+  type PluginSurfaceProps,
+  type SettingsState,
+} from "@getpaseo/plugin/client";
 import {
   Icon,
   ScrollView,
@@ -14,13 +19,8 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { collectionsConfig, type WorkspaceSortMode } from "../shared/settings";
 import { ManageCollectionModal, type ManageModalState } from "./manage-modal";
+import { messages } from "./messages";
 import { ProjectSnapshotFallbacks, useAggregatedProjects } from "./use-project-keys";
-
-const SORT_OPTIONS: readonly { label: string; value: WorkspaceSortMode }[] = [
-  { label: "Last prompt", value: "lastPrompt" },
-  { label: "Created", value: "created" },
-  { label: "Name", value: "name" },
-];
 
 type ReadySettings = Extract<SettingsState<typeof collectionsConfig.schema>, { status: "ready" }>;
 
@@ -32,8 +32,17 @@ function SettingsBody({
   theme: PluginSurfaceProps["theme"];
 }) {
   const toast = useToast();
+  const { t } = useTranslation(messages);
   const aggregated = useAggregatedProjects();
   const [manageState, setManageState] = useState<ManageModalState | null>(null);
+  const sortOptions = useMemo<readonly { label: string; value: WorkspaceSortMode }[]>(
+    () => [
+      { label: t("settings.sortLastPrompt"), value: "lastPrompt" },
+      { label: t("settings.sortCreated"), value: "created" },
+      { label: t("settings.sortName"), value: "name" },
+    ],
+    [t],
+  );
 
   const textStyle = useMemo(
     () => ({ color: theme.colors.foreground, fontSize: theme.fontSize?.sm ?? 12 }),
@@ -48,11 +57,11 @@ function SettingsBody({
     async (patch: Partial<ReadySettings["values"]>) => {
       const ok = await settings.save({ ...settings.values, ...patch }, settings.revision);
       if (!ok) {
-        toast.error(settings.saveError ?? "Failed to save settings");
+        toast.error(settings.saveError ?? t("settings.saveFailed"));
         void settings.reload();
       }
     },
-    [settings, toast],
+    [settings, t, toast],
   );
 
   const moveCollection = useCallback(
@@ -88,29 +97,29 @@ function SettingsBody({
         onMeta={aggregated.onFallbackMeta}
       />
 
-      <SettingsSection title="Display preferences">
+      <SettingsSection title={t("settings.displayPreferences")}>
         <SettingsCard>
           <SettingsSelect
-            label="Workspace sort"
+            label={t("settings.workspaceSort")}
             value={settings.values.workspaceSort}
-            options={SORT_OPTIONS}
+            options={sortOptions}
             disabled={settings.saving}
             onValueChange={(workspaceSort) => void savePatch({ workspaceSort })}
           />
           <SettingsSwitch
-            label="Show background workspaces"
+            label={t("settings.showBackground")}
             value={settings.values.showBackground}
             disabled={settings.saving}
             onValueChange={(showBackground) => void savePatch({ showBackground })}
           />
           <SettingsSwitch
-            label="Show empty sub-projects"
+            label={t("settings.showEmptyProjects")}
             value={settings.values.showEmptyProjects}
             disabled={settings.saving}
             onValueChange={(showEmptyProjects) => void savePatch({ showEmptyProjects })}
           />
           <SettingsSwitch
-            label="Show empty top-level section"
+            label={t("settings.showEmptyTopLevel")}
             value={settings.values.showEmptyTopLevel}
             disabled={settings.saving}
             onValueChange={(showEmptyTopLevel) => void savePatch({ showEmptyTopLevel })}
@@ -118,31 +127,34 @@ function SettingsBody({
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="Explicit collections">
+      <SettingsSection title={t("settings.explicitCollections")}>
         <SettingsCard>
           <SettingsAction
-            label="Create collection override"
-            hint="Override auto-detected umbrella names, icons, or cross-host groupings"
-            actionLabel="New"
+            label={t("settings.createOverride")}
+            hint={t("settings.createOverrideHint")}
+            actionLabel={t("settings.newAction")}
             disabled={settings.saving}
             onPress={() => setManageState({ mode: "create" })}
           />
           {settings.values.collections.length === 0 ? (
             <SettingsRow
-              label="No explicit overrides yet"
-              hint="Umbrella folders with child repositories are detected automatically across hosts."
+              label={t("settings.noOverrides")}
+              hint={t("settings.noOverridesHint")}
             />
           ) : (
             settings.values.collections.map((entry, index) => (
               <SettingsRow
                 key={entry.id}
                 label={entry.name}
-                hint={`${entry.rootBindings.length} top-level binding(s), ${entry.childRemoteKeys.length} remote fingerprint(s)`}
+                hint={t("settings.entryHint", {
+                  roots: entry.rootBindings.length,
+                  remotes: entry.childRemoteKeys.length,
+                })}
               >
                 <View style={styles.rowActions}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Move ${entry.name} up`}
+                    accessibilityLabel={t("settings.moveUpA11y", { name: entry.name })}
                     disabled={index === 0 || settings.saving}
                     onPress={() => void moveCollection(index, -1)}
                     style={styles.iconBtn}
@@ -151,7 +163,7 @@ function SettingsBody({
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Move ${entry.name} down`}
+                    accessibilityLabel={t("settings.moveDownA11y", { name: entry.name })}
                     disabled={index === settings.values.collections.length - 1 || settings.saving}
                     onPress={() => void moveCollection(index, 1)}
                     style={styles.iconBtn}
@@ -160,7 +172,7 @@ function SettingsBody({
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Edit ${entry.name}`}
+                    accessibilityLabel={t("settings.editA11y", { name: entry.name })}
                     disabled={settings.saving}
                     onPress={() =>
                       setManageState({
@@ -184,7 +196,7 @@ function SettingsBody({
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Delete ${entry.name}`}
+                    accessibilityLabel={t("settings.deleteA11y", { name: entry.name })}
                     disabled={settings.saving}
                     onPress={() => void deleteCollection(entry.id)}
                     style={styles.iconBtn}
@@ -199,11 +211,13 @@ function SettingsBody({
       </SettingsSection>
 
       {settings.values.excludedAutoRootKeys.length > 0 ? (
-        <SettingsSection title="Excluded auto-umbrella roots">
+        <SettingsSection title={t("settings.excludedRoots")}>
           <SettingsCard>
             <SettingsAction
-              label={`${settings.values.excludedAutoRootKeys.length} root(s) excluded from auto-grouping`}
-              actionLabel="Restore all"
+              label={t("settings.excludedCount", {
+                count: settings.values.excludedAutoRootKeys.length,
+              })}
+              actionLabel={t("settings.restoreAll")}
               disabled={settings.saving}
               onPress={() => void clearExcludedAutoRoots()}
             />
@@ -216,9 +230,7 @@ function SettingsBody({
           {settings.saveError}
         </Text>
       ) : (
-        <Text style={mutedStyle}>
-          Changes are persisted on the daemon host and sync across connected devices.
-        </Text>
+        <Text style={mutedStyle}>{t("settings.persistedHint")}</Text>
       )}
 
       <ManageCollectionModal
@@ -234,6 +246,7 @@ function SettingsBody({
 
 export function CollectionsSettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(collectionsConfig);
+  const { t } = useTranslation(messages);
   const textStyle = useMemo(
     () => ({ color: theme.colors.foreground, fontSize: theme.fontSize?.base ?? 14 }),
     [theme.colors.foreground, theme.fontSize?.base],
@@ -242,19 +255,23 @@ export function CollectionsSettingsScreen({ theme }: PluginSurfaceProps) {
   if (settings.status === "loading") {
     return (
       <View style={styles.stateBox}>
-        <Text style={textStyle}>Loading project collection settings…</Text>
+        <Text style={textStyle}>{t("settings.loading")}</Text>
       </View>
     );
   }
   if (settings.status !== "ready") {
     return (
-      <SettingsSection title="Project Collections">
+      <SettingsSection title={t("plugin.name")}>
         <Text style={textStyle}>{settings.error}</Text>
-        <SettingsAction label="Retry loading" actionLabel="Reload" onPress={settings.reload} />
+        <SettingsAction
+          label={t("settings.retryLoading")}
+          actionLabel={t("common.reload")}
+          onPress={settings.reload}
+        />
         {settings.status === "invalid" ? (
           <SettingsAction
-            label="Reset host settings"
-            actionLabel="Reset"
+            label={t("settings.resetHostSettings")}
+            actionLabel={t("common.reset")}
             onPress={settings.reset}
           />
         ) : null}

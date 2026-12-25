@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
+import { useTranslation, type PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { normalizePathForContainment, type ProjectKind } from "../shared/aggregate";
 import { filterVisibleChildDirs, isDiscoveredDirExpanded } from "../shared/directory-tree";
 import type { ScannedSubRepo } from "../shared/rpc";
+import { messages } from "./messages";
 import type { SubReposCache } from "./use-sub-repos";
 import { webContextMenuProps, type ContextMenuPosition } from "./web";
 
@@ -165,6 +166,7 @@ function DiscoveredDirRow({
   onCreateAtDir(target: DiscoveredDirTarget): void;
   onOpenContextMenu(target: DiscoveredDirTarget, anchor: ContextMenuPosition | null): void;
 }) {
+  const { t } = useTranslation(messages);
   const normalizedPath = useMemo(() => normalizePathForContainment(repo.path), [repo.path]);
   const canExpand = Boolean(repo.hasChildren) && depth < MAX_DISCOVERED_DEPTH;
   const isExpanded = useMemo(
@@ -261,8 +263,10 @@ function DiscoveredDirRow({
           accessibilityRole="button"
           accessibilityLabel={
             canExpand
-              ? `${isExpanded ? "Collapse" : "Expand"} directory ${repo.name}`
-              : `New session in ${repo.name}`
+              ? isExpanded
+                ? t("sidebar.collapseDirA11y", { name: repo.name })
+                : t("sidebar.expandDirA11y", { name: repo.name })
+              : t("sidebar.newSessionInA11y", { name: repo.name })
           }
           onPress={handlePress}
           onLongPress={handleLongPress}
@@ -289,7 +293,7 @@ function DiscoveredDirRow({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`New session in ${repo.name}`}
+          accessibilityLabel={t("sidebar.newSessionInA11y", { name: repo.name })}
           onPress={handleCreate}
           hitSlop={6}
           style={styles.iconButton}

@@ -1,7 +1,21 @@
 {
   "id": "project-collections",
   "name": "Project Collections",
-  "media": [],
+  "description": "Umbrella multi-repo collections with cross-host Git fingerprint aggregation, context menus, session transfer/export, and paseo.json editing",
+  "media": [
+    "assets/screenshot-sidebar-en.png",
+    "assets/screenshot-create-en.png"
+  ],
+  "translations": {
+    "zh-CN": {
+      "name": "项目集合",
+      "description": "伞形多仓库项目集合，支持跨主机 Git 指纹聚合、右键菜单、会话迁移导出与 paseo.json 编辑",
+      "media": [
+        "assets/screenshot-sidebar-zh-CN.png",
+        "assets/screenshot-create-zh-CN.png"
+      ]
+    }
+  },
   "requirements": {
     "paseo": ">=0.22.2"
   }

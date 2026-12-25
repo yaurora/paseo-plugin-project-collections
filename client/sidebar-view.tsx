@@ -6,6 +6,7 @@ import {
   usePaseo,
   useRpc,
   useSettings,
+  useTranslation,
   useWorkspaces,
   type PluginSidebarViewProps,
   type WorkspaceRef,
@@ -32,7 +33,12 @@ import { FloatingContextMenu, type ContextMenuItemEntry } from "./context-menu";
 import { CreateModal, type CreateModalTarget } from "./create-modal";
 import type { DiscoveredDirTarget } from "./discovered-dirs";
 import { ManageCollectionModal, type ManageModalState } from "./manage-modal";
+import { messages } from "./messages";
 import { ProjectBranch, type ProjectContextMenuTarget } from "./project-branch";
+import {
+  ProjectSettingsModal,
+  type ProjectSettingsModalTarget,
+} from "./project-settings-modal";
 import {
   ExportSessionModal,
   MoveProjectToCollectionModal,
@@ -102,6 +108,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
   const paseo = usePaseo();
   const openFolder = useRpc(openInFileManagerRpc);
   const toast = useToast();
+  const { t } = useTranslation(messages);
   const hostSettings = useSettings(collectionsConfig);
   const viewSettings = useSettings(sidebarViewState);
   const aggregated = useAggregatedProjects();
@@ -116,6 +123,8 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
   const [exportTarget, setExportTarget] = useState<WorkspaceTarget | null>(null);
   const [transferState, setTransferState] = useState<SessionTransferModalState | null>(null);
   const [moveProjectTarget, setMoveProjectTarget] = useState<MoveProjectTarget | null>(null);
+  const [projectSettingsTarget, setProjectSettingsTarget] =
+    useState<ProjectSettingsModalTarget | null>(null);
 
   const config =
     hostSettings.status === "ready" ? hostSettings.values : DEFAULT_COLLECTIONS_CONFIG;
@@ -291,7 +300,9 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         const created = await client.workspaces.create({
           source: { kind: "directory", path: target.path },
         });
-        toast.show(`Created workspace for ${target.name}`, { variant: "success" });
+        toast.show(t("sidebar.createdWorkspaceToast", { name: target.name }), {
+          variant: "success",
+        });
         aggregated.refreshProjectKeys();
         if (created?.id) {
           view.navigation.openWorkspace({
@@ -305,7 +316,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         toast.error(error instanceof Error ? error.message : String(error));
       }
     },
-    [aggregated, paseo.workspaces, toast, view.navigation],
+    [aggregated, paseo, t, toast, view.navigation],
   );
 
   const handleCreateAtDiscoveredDir = useCallback(
@@ -410,13 +421,11 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         await openFolder({ path: folderPath });
       } catch (error) {
         toast.error(
-          error instanceof Error
-            ? error.message
-            : "Could not open folder on the daemon host",
+          error instanceof Error ? error.message : t("sidebar.openFolderFailed"),
         );
       }
     },
-    [openFolder, toast],
+    [openFolder, t, toast],
   );
 
   const handleArchiveWorkspace = useCallback(
@@ -424,13 +433,13 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
       try {
         const result = await paseo.workspaces.ref(target.reference).archive();
         if (result.archivedAt) {
-          toast.show("Archived workspace", { variant: "success" });
+          toast.show(t("sidebar.archivedToast"), { variant: "success" });
           return;
         }
         const warnings =
           result.warnings && result.warnings.length > 0
             ? result.warnings.map((w) => w.message)
-            : [result.error ?? "Archive was blocked by warnings."];
+            : [result.error ?? t("sidebar.archiveBlockedDefault")];
         setForceArchiveTarget({
           reference: target.reference,
           title: target.snapshot.title,
@@ -440,28 +449,29 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         toast.error(error instanceof Error ? error.message : String(error));
       }
     },
-    [paseo.workspaces, toast],
+    [paseo.workspaces, t, toast],
   );
 
   const handleTogglePin = useCallback(
     async (target: WorkspaceTarget) => {
       try {
         await paseo.workspaces.ref(target.reference).setPinned(!target.snapshot.pinned);
-        toast.show(target.snapshot.pinned ? "Unpinned workspace" : "Pinned workspace", {
-          variant: "success",
-        });
+        toast.show(
+          target.snapshot.pinned ? t("sidebar.unpinnedToast") : t("sidebar.pinnedToast"),
+          { variant: "success" },
+        );
       } catch (error) {
         toast.error(error instanceof Error ? error.message : String(error));
       }
     },
-    [paseo.workspaces, toast],
+    [paseo.workspaces, t, toast],
   );
 
   const handleRefresh = useCallback(() => {
     aggregated.refreshProjectKeys();
     scanCache.clearAll();
-    toast.show("Refreshed project fingerprints and folder scans", { variant: "info" });
-  }, [aggregated, scanCache, toast]);
+    toast.show(t("sidebar.refreshedToast"), { variant: "info" });
+  }, [aggregated, scanCache, t, toast]);
 
   const handleSetCollectionChildrenCollapsed = useCallback(
     (collection: LogicalCollection, collapse: boolean) => {
@@ -491,7 +501,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
   const handleRemoveOrUngroupCollection = useCallback(
     async (collection: LogicalCollection) => {
       if (!readyHostSettings) {
-        toast.error("Host collection settings are unavailable");
+        toast.error(t("sidebar.hostSettingsUnavailable"));
         return;
       }
       if (collection.isExplicit && collection.configId) {
@@ -503,9 +513,9 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
           readyHostSettings.revision,
         );
         if (ok) {
-          toast.show("Deleted collection override", { variant: "success" });
+          toast.show(t("sidebar.deletedOverrideToast"), { variant: "success" });
         } else {
-          toast.error(readyHostSettings.saveError ?? "Failed to delete collection override");
+          toast.error(readyHostSettings.saveError ?? t("sidebar.deleteOverrideFailed"));
           void readyHostSettings.reload();
         }
         return;
@@ -524,13 +534,13 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         readyHostSettings.revision,
       );
       if (ok) {
-        toast.show("Ungrouped auto-detected collection", { variant: "success" });
+        toast.show(t("sidebar.ungroupedToast"), { variant: "success" });
       } else {
-        toast.error(readyHostSettings.saveError ?? "Failed to ungroup collection");
+        toast.error(readyHostSettings.saveError ?? t("sidebar.ungroupFailed"));
         void readyHostSettings.reload();
       }
     },
-    [readyHostSettings, toast],
+    [readyHostSettings, t, toast],
   );
 
   const contextMenuModel = useMemo<{
@@ -546,39 +556,39 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         items.push({
           kind: "item",
           id: "copy-path",
-          label: "Copy path",
+          label: t("menu.copyPath"),
           icon: "Copy",
-          onSelect: () => void handleCopyText(target.snapshot.directory, "Copied path"),
+          onSelect: () => void handleCopyText(target.snapshot.directory, t("sidebar.copiedPath")),
         });
       }
       if (target.snapshot.branch) {
         items.push({
           kind: "item",
           id: "copy-branch",
-          label: "Copy branch name",
+          label: t("menu.copyBranch"),
           icon: "GitBranch",
-          onSelect: () => void handleCopyText(target.snapshot.branch!, "Copied branch name"),
+          onSelect: () => void handleCopyText(target.snapshot.branch!, t("sidebar.copiedBranch")),
         });
       }
       items.push(
         {
           kind: "item",
           id: "rename",
-          label: "Rename",
+          label: t("menu.rename"),
           icon: "Pencil",
           onSelect: () => setRenameTarget(target),
         },
         {
           kind: "item",
           id: "pin",
-          label: target.snapshot.pinned ? "Unpin" : "Pin",
+          label: target.snapshot.pinned ? t("menu.unpin") : t("menu.pin"),
           icon: target.snapshot.pinned ? "PinOff" : "Pin",
           onSelect: () => void handleTogglePin(target),
         },
         {
           kind: "item",
           id: "labels",
-          label: "Labels…",
+          label: t("menu.labels"),
           icon: "Tag",
           onSelect: () => setLabelsTarget(target),
         },
@@ -587,7 +597,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         items.push({
           kind: "item",
           id: "open-folder",
-          label: "Open in File Manager",
+          label: t("menu.openFileManager"),
           icon: "FolderOpen",
           onSelect: () => void handleOpenFolder(target.snapshot.directory),
         });
@@ -596,21 +606,21 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         {
           kind: "item",
           id: "move-session",
-          label: "Move session to…",
+          label: t("menu.moveSession"),
           icon: "ArrowRightLeft",
           onSelect: () => setTransferState({ mode: "move", target }),
         },
         {
           kind: "item",
           id: "handoff-session",
-          label: "Handoff session…",
+          label: t("menu.handoffSession"),
           icon: "Send",
           onSelect: () => setTransferState({ mode: "handoff", target }),
         },
         {
           kind: "item",
           id: "export-session",
-          label: "Export session…",
+          label: t("menu.exportSession"),
           icon: "Download",
           onSelect: () => setExportTarget(target),
         },
@@ -618,13 +628,13 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         {
           kind: "item",
           id: "archive",
-          label: "Archive workspace",
+          label: t("menu.archiveWorkspace"),
           icon: "Archive",
           tone: "danger",
           onSelect: () => void handleArchiveWorkspace(target),
         },
       );
-      return { title: target.snapshot.title || "Workspace", items };
+      return { title: target.snapshot.title || t("common.workspaceFallback"), items };
     }
 
     if (contextMenu.kind === "discovered") {
@@ -634,7 +644,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         {
           kind: "item",
           id: "new-session-here",
-          label: "New session here",
+          label: t("menu.newSessionHere"),
           icon: "Plus",
           onSelect: () => void createWorkspaceDirectlyAtDir(target),
         },
@@ -644,8 +654,8 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
           kind: "item",
           id: "new-session-level",
           label: opensLevelPicker
-            ? "New session (choose level)…"
-            : "Browse subdirectories…",
+            ? t("menu.newSessionChooseLevel")
+            : t("menu.browseSubdirs"),
           icon: "Layers",
           onSelect: () =>
             setCreateTarget({
@@ -662,14 +672,14 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         {
           kind: "item",
           id: "copy-path",
-          label: "Copy path",
+          label: t("menu.copyPath"),
           icon: "Copy",
-          onSelect: () => void handleCopyText(target.path, "Copied folder path"),
+          onSelect: () => void handleCopyText(target.path, t("sidebar.copiedFolderPath")),
         },
         {
           kind: "item",
           id: "open-folder",
-          label: "Open in File Manager",
+          label: t("menu.openFileManager"),
           icon: "FolderOpen",
           onSelect: () => void handleOpenFolder(target.path),
         },
@@ -684,7 +694,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         {
           kind: "item",
           id: "new-workspace",
-          label: "New workspace",
+          label: t("menu.newWorkspace"),
           icon: "Plus",
           disabled: target.placements.every((p) => !p.isHostOnline),
           onSelect: () => handleCreateFromPlacements(target.placements, target.label),
@@ -694,7 +704,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         items.push({
           kind: "item",
           id: "browse-levels",
-          label: "New session (choose level)…",
+          label: t("menu.newSessionChooseLevel"),
           icon: "Layers",
           onSelect: () =>
             setCreateTarget({
@@ -711,21 +721,21 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         items.push({
           kind: "item",
           id: "copy-path",
-          label: "Copy path",
+          label: t("menu.copyPath"),
           icon: "Copy",
-          onSelect: () => void handleCopyText(primary.rootPath, "Copied project path"),
+          onSelect: () => void handleCopyText(primary.rootPath, t("sidebar.copiedProjectPath")),
         });
       } else if (target.placements.length > 1) {
         for (const placement of target.placements) {
           items.push({
             kind: "item",
             id: `copy-path:${placement.hostId}:${placement.projectId}`,
-            label: `Copy path (${placement.hostLabel})`,
+            label: t("menu.copyPathHost", { host: placement.hostLabel }),
             icon: "Copy",
             onSelect: () =>
               void handleCopyText(
                 placement.rootPath,
-                `Copied ${placement.hostLabel} path`,
+                t("sidebar.copiedHostPath", { host: placement.hostLabel }),
               ),
           });
         }
@@ -734,7 +744,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         items.push({
           kind: "item",
           id: "open-folder",
-          label: "Open in File Manager",
+          label: t("menu.openFileManager"),
           icon: "FolderOpen",
           onSelect: () => void handleOpenFolder(primary.rootPath),
         });
@@ -743,10 +753,18 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         items.push({
           kind: "item",
           id: "move-to-collection",
-          label: "Move to collection…",
+          label: t("menu.moveToCollection"),
           icon: "FolderInput",
           onSelect: () =>
             setMoveProjectTarget({ label: target.label, project: primary }),
+        });
+        items.push({
+          kind: "item",
+          id: "project-settings",
+          label: t("menu.projectSettings"),
+          icon: "SlidersHorizontal",
+          onSelect: () =>
+            setProjectSettingsTarget({ label: target.label, project: primary }),
         });
       }
       items.push(
@@ -754,9 +772,9 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         {
           kind: "item",
           id: "open-hosts-settings",
-          label: "Open Hosts settings",
+          label: t("menu.openHostsSettings"),
           icon: "Settings",
-          detail: "Native",
+          detail: t("common.native"),
           onSelect: () => void openExternalUrl("paseo://settings/hosts"),
         },
       );
@@ -764,7 +782,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         items.push({
           kind: "item",
           id: "switch-default-sidebar",
-          label: "Switch to default sidebar",
+          label: t("menu.switchDefaultSidebar"),
           icon: "PanelLeft",
           tone: "muted",
           onSelect: onSwitchDefaultSidebar,
@@ -780,7 +798,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
       {
         kind: "item",
         id: "new-session",
-        label: "New session (Top-level / Sub-project)…",
+        label: t("menu.newSessionCollection"),
         icon: "Plus",
         onSelect: () => handleCreateInCollection(collection),
       },
@@ -789,10 +807,10 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
       items.push({
         kind: "item",
         id: "new-top-level",
-        label: "New top-level workspace",
+        label: t("menu.newTopLevelWorkspace"),
         icon: "Layers",
         onSelect: () =>
-          handleCreateFromPlacements(collection.topLevelPlacements, "Top-level"),
+          handleCreateFromPlacements(collection.topLevelPlacements, t("common.topLevel")),
       });
     }
     if (primaryTopLevel) {
@@ -800,15 +818,15 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         {
           kind: "item",
           id: "copy-top-path",
-          label: "Copy top-level path",
+          label: t("menu.copyTopLevelPath"),
           icon: "Copy",
           onSelect: () =>
-            void handleCopyText(primaryTopLevel.rootPath, "Copied top-level path"),
+            void handleCopyText(primaryTopLevel.rootPath, t("sidebar.copiedTopLevelPath")),
         },
         {
           kind: "item",
           id: "open-top-folder",
-          label: "Open top-level in File Manager",
+          label: t("menu.openTopLevelFolder"),
           icon: "FolderOpen",
           onSelect: () => void handleOpenFolder(primaryTopLevel.rootPath),
         },
@@ -819,28 +837,28 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
       {
         kind: "item",
         id: "edit-collection",
-        label: "Edit collection…",
+        label: t("menu.editCollection"),
         icon: "SlidersHorizontal",
         onSelect: () => handleEditCollection(collection),
       },
       {
         kind: "item",
         id: "expand-all",
-        label: "Expand all sub-projects",
+        label: t("menu.expandAllSubs"),
         icon: "ChevronDown",
         onSelect: () => handleSetCollectionChildrenCollapsed(collection, false),
       },
       {
         kind: "item",
         id: "collapse-all",
-        label: "Collapse all sub-projects",
+        label: t("menu.collapseAllSubs"),
         icon: "ChevronRight",
         onSelect: () => handleSetCollectionChildrenCollapsed(collection, true),
       },
       {
         kind: "item",
         id: "remove-or-ungroup",
-        label: collection.isExplicit ? "Delete override" : "Ungroup auto-collection",
+        label: collection.isExplicit ? t("menu.deleteOverride") : t("menu.ungroupAuto"),
         icon: collection.isExplicit ? "Trash2" : "X",
         tone: "danger",
         onSelect: () => void handleRemoveOrUngroupCollection(collection),
@@ -861,6 +879,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
     handleSetCollectionChildrenCollapsed,
     handleTogglePin,
     onSwitchDefaultSidebar,
+    t,
   ]);
 
   const effectiveFilter = useMemo(() => {
@@ -944,7 +963,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
                 fontSize: (view.theme.fontSize?.sm ?? 12) - 1,
               }}
             >
-              All
+              {t("common.all")}
             </Text>
           </Pressable>
           {tree.collections.map((collection) => {
@@ -1016,7 +1035,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
                   fontSize: (view.theme.fontSize?.sm ?? 12) - 1,
                 }}
               >
-                Standalone
+                {t("common.standalone")}
               </Text>
             </Pressable>
           ) : null}
@@ -1036,7 +1055,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
-              placeholder="Filter projects or workspaces…"
+              placeholder={t("sidebar.filterPlaceholder")}
               placeholderTextColor={view.theme.colors.foregroundMuted}
               style={[
                 styles.searchInput,
@@ -1049,7 +1068,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
             {searchQuery ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Clear filter"
+                accessibilityLabel={t("common.clearFilter")}
                 onPress={() => setSearchQuery("")}
               >
                 <Icon name="X" size={13} color={view.theme.colors.foregroundMuted} />
@@ -1058,7 +1077,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Refresh project fingerprints"
+            accessibilityLabel={t("sidebar.refreshA11y")}
             onPress={handleRefresh}
             style={[
               styles.toolbarBtn,
@@ -1069,7 +1088,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="New collection"
+            accessibilityLabel={t("sidebar.newCollectionA11y")}
             onPress={() => setManageState({ mode: "create" })}
             style={[
               styles.toolbarBtn,
@@ -1094,7 +1113,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
           >
             <Icon name="AlertCircle" size={14} color={view.theme.colors.statusWarning} />
             <Text style={[mutedStyle, { flex: 1 }]}>
-              Host collection settings unavailable; showing auto-detected view.
+              {t("sidebar.settingsUnavailable")}
             </Text>
           </View>
         ) : null}
@@ -1111,7 +1130,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
                 size={12}
                 color={view.theme.colors.foregroundMuted}
               />
-              <Text style={sectionTitleStyle}>PINNED</Text>
+              <Text style={sectionTitleStyle}>{t("sidebar.pinnedSection")}</Text>
             </Pressable>
             {!collapsedSections.has("pinned")
               ? pinnedWorkspaces.map((wsRef) => (
@@ -1177,7 +1196,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
                 size={12}
                 color={view.theme.colors.foregroundMuted}
               />
-              <Text style={sectionTitleStyle}>STANDALONE PROJECTS</Text>
+              <Text style={sectionTitleStyle}>{t("sidebar.standaloneSection")}</Text>
             </Pressable>
             {!collapsedSections.has("standalone")
               ? tree.standaloneProjects.map((project) => (
@@ -1225,7 +1244,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
                 size={12}
                 color={view.theme.colors.foregroundMuted}
               />
-              <Text style={sectionTitleStyle}>NO PROJECT</Text>
+              <Text style={sectionTitleStyle}>{t("sidebar.noProjectSection")}</Text>
             </Pressable>
             {!collapsedSections.has("no-project")
               ? noProjectWorkspaces.map((wsRef) => (
@@ -1248,7 +1267,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         noProjectWorkspaces.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={mutedStyle}>
-              Add an umbrella parent directory and its child Git repos to group them automatically.
+              {t("sidebar.emptyHint")}
             </Text>
           </View>
         ) : null}
@@ -1334,6 +1353,11 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
           setManageState({ mode: "create", initialExtraProject: project })
         }
         onClose={() => setMoveProjectTarget(null)}
+      />
+      <ProjectSettingsModal
+        target={projectSettingsTarget}
+        theme={view.theme}
+        onClose={() => setProjectSettingsTarget(null)}
       />
     </View>
   );

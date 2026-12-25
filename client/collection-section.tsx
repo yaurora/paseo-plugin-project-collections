@@ -1,10 +1,11 @@
 import { useCallback, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type {
-  PluginHostSummary,
-  PluginSidebarViewProps,
-  ProjectRef,
-  WorkspaceRef,
+import {
+  useTranslation,
+  type PluginHostSummary,
+  type PluginSidebarViewProps,
+  type ProjectRef,
+  type WorkspaceRef,
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import {
@@ -19,6 +20,7 @@ import { buildNormalizedPathSet } from "../shared/directory-tree";
 import type { WorkspaceSortMode } from "../shared/settings";
 import { resolveCollectionColor } from "./colors";
 import { DiscoveredDirList, type DiscoveredDirTarget } from "./discovered-dirs";
+import { messages } from "./messages";
 import {
   ProjectBranch,
   TopLevelGroup,
@@ -103,6 +105,7 @@ export function CollectionSection({
     anchor: ContextMenuPosition | null,
   ): void;
 }) {
+  const { t } = useTranslation(messages);
   const allProjectKeys = useMemo(() => {
     const set = new Set<string>();
     for (const p of collection.topLevelPlacements) {
@@ -267,7 +270,11 @@ export function CollectionSection({
       <View style={headerStyle} {...contextMenuProps}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} collection ${collection.displayName}`}
+          accessibilityLabel={
+            collapsed
+              ? t("sidebar.expandCollectionA11y", { name: collection.displayName })
+              : t("sidebar.collapseCollectionA11y", { name: collection.displayName })
+          }
           onPress={handleToggle}
           onLongPress={handleLongPress}
           style={styles.headerPressable}
@@ -293,7 +300,7 @@ export function CollectionSection({
         <View style={styles.trailingActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Edit collection ${collection.displayName}`}
+            accessibilityLabel={t("sidebar.editCollectionA11y", { name: collection.displayName })}
             onPress={handleEdit}
             hitSlop={6}
             style={styles.iconButton}
@@ -302,7 +309,9 @@ export function CollectionSection({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`New workspace in collection ${collection.displayName}`}
+            accessibilityLabel={t("sidebar.newWorkspaceCollectionA11y", {
+              name: collection.displayName,
+            })}
             onPress={handleCreate}
             hitSlop={6}
             style={styles.iconButton}

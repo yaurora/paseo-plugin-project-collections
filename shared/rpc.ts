@@ -44,3 +44,31 @@ export const exportSessionFileRpc = defineRpc({
     byteLength: z.number().int().nonnegative(),
   }),
 });
+
+export const ProjectConfigResultSchema = z.object({
+  filePath: z.string(),
+  exists: z.boolean(),
+  mtimeMs: z.number().nullable(),
+  size: z.number().int().nonnegative().nullable(),
+  raw: z.string(),
+});
+
+export const readProjectConfigRpc = defineRpc({
+  name: "umbrella.read_project_config",
+  input: z.object({
+    rootPath: z.string().min(1),
+  }),
+  output: ProjectConfigResultSchema,
+});
+
+export const writeProjectConfigRpc = defineRpc({
+  name: "umbrella.write_project_config",
+  input: z.object({
+    rootPath: z.string().min(1),
+    raw: z.string().max(1_000_000),
+    expectedExists: z.boolean(),
+    expectedMtimeMs: z.number().nullable(),
+    expectedSize: z.number().int().nonnegative().nullable(),
+  }),
+  output: ProjectConfigResultSchema,
+});

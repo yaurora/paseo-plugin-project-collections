@@ -1,4 +1,5 @@
 import type { PluginClientContext, PluginSidebarViewProps } from "@getpaseo/plugin/client";
+import { messages } from "./client/messages";
 import { CollectionsSettingsScreen } from "./client/settings-screen";
 import { CollectionsSidebarView } from "./client/sidebar-view";
 
@@ -17,19 +18,19 @@ export default function contribute(client: PluginClientContext) {
   const cleanups = [
     client.addSidebarView({
       id: "collections",
-      title: "Project Collections",
-      description: "Umbrella multi-repo collections with cross-host Git fingerprint aggregation",
+      title: messages.message("plugin.name"),
+      description: messages.message("plugin.description"),
       Component: SidebarView,
     }),
     client.addSettingsScreen({
       id: "collections",
-      title: "Project Collections",
+      title: messages.message("plugin.name"),
       icon: "FolderKanban",
       Component: CollectionsSettingsScreen,
     }),
     client.addAction({
       id: "toggle-sidebar",
-      title: "Toggle Project Collections sidebar",
+      title: messages.message("plugin.toggleSidebar"),
       icon: "FolderKanban",
       context: "global",
       async run() {
@@ -47,7 +48,7 @@ export default function contribute(client: PluginClientContext) {
     }),
     client.addCommandCenterItem({
       id: "manage-collections-cmd",
-      title: "Manage Project Collections",
+      title: messages.message("plugin.manageCollections"),
       icon: "SlidersHorizontal",
       context: "global",
       keywords: ["collection", "project", "settings", "umbrella"],

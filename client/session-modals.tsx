@@ -4,6 +4,7 @@ import {
   useAgent,
   useAgents,
   useRpc,
+  useTranslation,
   useWorkspace,
   useWorkspaces,
   type AgentRef,
@@ -29,6 +30,7 @@ import {
   type SessionExportMeta,
 } from "../shared/session-export";
 import type { CollectionConfigEntry, collectionsConfig } from "../shared/settings";
+import { messages } from "./messages";
 import {
   executeSessionTransfer,
   fetchFullAgentTimeline,
@@ -139,6 +141,7 @@ function ExportSessionModalBody({
   onClose(): void;
 }) {
   const toast = useToast();
+  const { t } = useTranslation(messages);
   const exportFile = useRpc(exportSessionFileRpc);
   const openFolder = useRpc(openInFileManagerRpc);
   const agentRefs = useAgents({
@@ -188,7 +191,7 @@ function ExportSessionModalBody({
         ? orderedAgents
         : orderedAgents.filter((agent) => agent.agentId === scope);
     if (selectedAgents.length === 0) {
-      throw new Error("No session found to export");
+      throw new Error(t("export.noSessionError"));
     }
 
     const sessions: ExportableSession[] = [];
@@ -205,7 +208,7 @@ function ExportSessionModalBody({
     }
 
     const meta: SessionExportMeta = {
-      workspaceTitle: target.snapshot.title || "Workspace",
+      workspaceTitle: target.snapshot.title || t("common.workspaceFallback"),
       projectName,
       directory: target.snapshot.directory,
       branch: target.snapshot.branch,
@@ -227,6 +230,7 @@ function ExportSessionModalBody({
     orderedAgents,
     projectName,
     scope,
+    t,
     target.reference.hostId,
     target.snapshot.branch,
     target.snapshot.directory,
@@ -239,13 +243,13 @@ function ExportSessionModalBody({
     try {
       const { content } = await buildOutput();
       await copyText(content);
-      toast.show("Copied session export to clipboard", { variant: "success" });
+      toast.show(t("export.copiedToast"), { variant: "success" });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
-  }, [buildOutput, busy, toast]);
+  }, [buildOutput, busy, t, toast]);
 
   const handleSave = useCallback(async () => {
     if (busy) return;
@@ -258,13 +262,13 @@ function ExportSessionModalBody({
         content,
       });
       setSavedPath(result.filePath);
-      toast.show(`Saved ${filename}`, { variant: "success" });
+      toast.show(t("export.savedToast", { filename }), { variant: "success" });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
-  }, [buildOutput, busy, exportDir, exportFile, toast]);
+  }, [buildOutput, busy, exportDir, exportFile, t, toast]);
 
   const sectionStyle = useMemo(
     () => ({
@@ -303,7 +307,7 @@ function ExportSessionModalBody({
       ))}
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        <Text style={sectionStyle}>SESSIONS</Text>
+        <Text style={sectionStyle}>{t("export.sessions")}</Text>
         <Pressable
           accessibilityRole="button"
           onPress={() => setScope("all")}
@@ -320,7 +324,7 @@ function ExportSessionModalBody({
             size={14}
             color={scope === "all" ? theme.colors.accent : theme.colors.foregroundMuted}
           />
-          <Text style={textStyle}>All sessions in workspace ({orderedAgents.length})</Text>
+          <Text style={textStyle}>{t("export.allSessions", { count: orderedAgents.length })}</Text>
         </Pressable>
         {orderedAgents.map((agent) => (
           <AgentSelectionRow
@@ -332,7 +336,7 @@ function ExportSessionModalBody({
           />
         ))}
 
-        <Text style={sectionStyle}>FORMAT</Text>
+        <Text style={sectionStyle}>{t("export.format")}</Text>
         <View style={styles.rowGap}>
           {(["md", "json"] as const).map((entry) => (
             <Pressable
@@ -348,13 +352,13 @@ function ExportSessionModalBody({
               ]}
             >
               <Text style={textStyle}>
-                {entry === "md" ? "Markdown (.md)" : "JSON (.json)"}
+                {entry === "md" ? t("export.markdown") : t("export.json")}
               </Text>
             </Pressable>
           ))}
         </View>
 
-        <Text style={sectionStyle}>INCLUDE</Text>
+        <Text style={sectionStyle}>{t("export.include")}</Text>
         <Pressable
           accessibilityRole="button"
           onPress={() => setIncludeToolCalls((v) => !v)}
@@ -371,7 +375,7 @@ function ExportSessionModalBody({
             size={14}
             color={includeToolCalls ? theme.colors.accent : theme.colors.foregroundMuted}
           />
-          <Text style={textStyle}>Include tool calls</Text>
+          <Text style={textStyle}>{t("export.includeToolCalls")}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -389,10 +393,10 @@ function ExportSessionModalBody({
             size={14}
             color={includeReasoning ? theme.colors.accent : theme.colors.foregroundMuted}
           />
-          <Text style={textStyle}>Include reasoning traces</Text>
+          <Text style={textStyle}>{t("export.includeReasoning")}</Text>
         </Pressable>
 
-        <Text style={sectionStyle}>SAVE DIRECTORY (DAEMON HOST)</Text>
+        <Text style={sectionStyle}>{t("export.saveDirectory")}</Text>
         <TextInput
           value={exportDir}
           onChangeText={setExportDir}
@@ -409,7 +413,7 @@ function ExportSessionModalBody({
             ]}
           >
             <Text numberOfLines={2} style={[textStyle, { flex: 1 }]}>
-              Saved: {savedPath}
+              {t("export.savedAt", { path: savedPath })}
             </Text>
             <Pressable
               accessibilityRole="button"
@@ -443,7 +447,7 @@ function ExportSessionModalBody({
           ]}
         >
           <Icon name="Copy" size={14} color={theme.colors.foreground} />
-          <Text style={textStyle}>{busy ? "Working…" : "Copy"}</Text>
+          <Text style={textStyle}>{busy ? t("common.working") : t("common.copy")}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -463,7 +467,7 @@ function ExportSessionModalBody({
               fontWeight: "600",
             }}
           >
-            {busy ? "Saving…" : "Save file"}
+            {busy ? t("common.saving") : t("export.saveFile")}
           </Text>
         </Pressable>
         <Pressable
@@ -474,7 +478,7 @@ function ExportSessionModalBody({
             { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
           ]}
         >
-          <Text style={mutedStyle}>Close</Text>
+          <Text style={mutedStyle}>{t("common.close")}</Text>
         </Pressable>
       </View>
     </View>
@@ -494,9 +498,12 @@ export function ExportSessionModal({
   theme: PluginSidebarViewProps["theme"];
   onClose(): void;
 }) {
+  const { t } = useTranslation(messages);
   return (
     <Modal
-      title={target ? `Export · ${target.snapshot.title}` : "Export session"}
+      title={
+        target ? t("export.titleWithName", { name: target.snapshot.title }) : t("export.title")
+      }
       open={target !== null}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -595,6 +602,7 @@ function SessionTransferModalBody({
   onArchiveWarnings(reference: WorkspaceRef, title: string, warnings: string[]): void;
 }) {
   const toast = useToast();
+  const { t } = useTranslation(messages);
   const agentRefs = useAgents({
     where: (a) => a.workspace.key === target.reference.key && !a.background,
     orderBy: ["lastActivityAt", "desc"],
@@ -616,8 +624,10 @@ function SessionTransferModalBody({
   const [loadingProviders, setLoadingProviders] = useState(false);
   const [titleDraft, setTitleDraft] = useState(() =>
     mode === "handoff"
-      ? `[Handoff] ${target.snapshot.title || "Task"}`
-      : target.snapshot.title || "Moved session",
+      ? t("transfer.defaultHandoffTitle", {
+          name: target.snapshot.title || t("transfer.taskFallback"),
+        })
+      : target.snapshot.title || t("transfer.defaultMovedTitle"),
   );
   const [instructions, setInstructions] = useState("");
   const [archiveSource, setArchiveSource] = useState(mode === "move");
@@ -744,7 +754,7 @@ function SessionTransferModalBody({
       };
     }
     if (!destination) {
-      toast.error("Choose a target project or workspace");
+      toast.error(t("transfer.chooseDestinationError"));
       return;
     }
 
@@ -758,7 +768,7 @@ function SessionTransferModalBody({
         sourceHostId: target.reference.hostId,
         sourceWorkspaceId: target.reference.id,
         sourceMeta: {
-          workspaceTitle: target.snapshot.title || "Workspace",
+          workspaceTitle: target.snapshot.title || t("common.workspaceFallback"),
           projectName: sourceProject?.displayName ?? null,
           directory: target.snapshot.directory,
           branch: target.snapshot.branch,
@@ -777,7 +787,7 @@ function SessionTransferModalBody({
       });
 
       toast.show(
-        mode === "move" ? "Moved session context to target" : "Handoff session created",
+        mode === "move" ? t("transfer.movedToast") : t("transfer.handoffCreatedToast"),
         { variant: "success" },
       );
       onClose();
@@ -813,6 +823,7 @@ function SessionTransferModalBody({
     selectedProject,
     selectedWorkspaceRef,
     sourceAgent,
+    t,
     target.reference,
     target.snapshot.branch,
     target.snapshot.directory,
@@ -870,14 +881,12 @@ function SessionTransferModalBody({
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <Text style={mutedStyle}>
-          {mode === "move"
-            ? "Creates a fresh session in the target project/workspace with transferred conversation context (Paseo workspaces cannot be reparented in place)."
-            : "Hands off the selected session's context to a fresh agent (same or different provider/model) with optional instructions."}
+          {mode === "move" ? t("transfer.moveHint") : t("transfer.handoffHint")}
         </Text>
 
-        <Text style={sectionStyle}>SOURCE SESSION</Text>
+        <Text style={sectionStyle}>{t("transfer.sourceSession")}</Text>
         {orderedAgents.length === 0 ? (
-          <Text style={mutedStyle}>No non-background sessions found in this workspace.</Text>
+          <Text style={mutedStyle}>{t("transfer.noSessions")}</Text>
         ) : (
           orderedAgents.map((agent) => (
             <AgentSelectionRow
@@ -890,7 +899,7 @@ function SessionTransferModalBody({
           ))
         )}
 
-        <Text style={sectionStyle}>DESTINATION</Text>
+        <Text style={sectionStyle}>{t("transfer.destination")}</Text>
         <View style={styles.rowGap}>
           {(["project", "workspace"] as const).map((kind) => (
             <Pressable
@@ -908,7 +917,9 @@ function SessionTransferModalBody({
               ]}
             >
               <Text style={textStyle}>
-                {kind === "project" ? "Target project" : "Existing workspace"}
+                {kind === "project"
+                  ? t("transfer.targetProject")
+                  : t("transfer.existingWorkspace")}
               </Text>
             </Pressable>
           ))}
@@ -971,7 +982,9 @@ function SessionTransferModalBody({
                     ]}
                   >
                     <Text style={textStyle}>
-                      {choice === "directory" ? "Project directory" : "New worktree"}
+                      {choice === "directory"
+                        ? t("transfer.projectDirectory")
+                        : t("transfer.newWorktree")}
                     </Text>
                   </Pressable>
                 ))}
@@ -979,7 +992,7 @@ function SessionTransferModalBody({
             ) : null}
           </>
         ) : otherWorkspaceRefs.length === 0 ? (
-          <Text style={mutedStyle}>No other active workspaces available.</Text>
+          <Text style={mutedStyle}>{t("transfer.noOtherWorkspaces")}</Text>
         ) : (
           otherWorkspaceRefs.slice(0, 30).map((wsRef) => (
             <ExistingWorkspaceMetaRow
@@ -993,11 +1006,11 @@ function SessionTransferModalBody({
           ))
         )}
 
-        <Text style={sectionStyle}>TARGET PROVIDER / MODEL</Text>
+        <Text style={sectionStyle}>{t("transfer.targetProviderModel")}</Text>
         {loadingProviders ? (
-          <Text style={mutedStyle}>Loading providers for target host…</Text>
+          <Text style={mutedStyle}>{t("transfer.loadingProviders")}</Text>
         ) : providerChoices.length === 0 ? (
-          <Text style={mutedStyle}>No selectable models reported on target host.</Text>
+          <Text style={mutedStyle}>{t("transfer.noModels")}</Text>
         ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rowGap}>
             {providerChoices.map((choice) => {
@@ -1026,25 +1039,25 @@ function SessionTransferModalBody({
           </ScrollView>
         )}
 
-        <Text style={sectionStyle}>TITLE</Text>
+        <Text style={sectionStyle}>{t("transfer.titleLabel")}</Text>
         <TextInput
           value={titleDraft}
           onChangeText={setTitleDraft}
-          placeholder="Session title"
+          placeholder={t("transfer.titlePlaceholder")}
           placeholderTextColor={view.theme.colors.foregroundMuted}
           style={inputStyle}
         />
 
         <Text style={sectionStyle}>
-          {mode === "handoff" ? "HANDOFF INSTRUCTIONS (OPTIONAL)" : "NOTES (OPTIONAL)"}
+          {mode === "handoff" ? t("transfer.handoffInstructions") : t("transfer.moveNotes")}
         </Text>
         <TextInput
           value={instructions}
           onChangeText={setInstructions}
           placeholder={
             mode === "handoff"
-              ? "What should the receiving agent focus on next?"
-              : "Any extra note for the moved session"
+              ? t("transfer.handoffPlaceholder")
+              : t("transfer.movePlaceholder")
           }
           placeholderTextColor={view.theme.colors.foregroundMuted}
           multiline
@@ -1067,7 +1080,7 @@ function SessionTransferModalBody({
             size={14}
             color={archiveSource ? view.theme.colors.accent : view.theme.colors.foregroundMuted}
           />
-          <Text style={textStyle}>Archive original workspace after transfer</Text>
+          <Text style={textStyle}>{t("transfer.archiveOriginal")}</Text>
         </Pressable>
       </ScrollView>
 
@@ -1086,7 +1099,7 @@ function SessionTransferModalBody({
             { backgroundColor: view.theme.colors.surface1, borderColor: view.theme.colors.border },
           ]}
         >
-          <Text style={mutedStyle}>Cancel</Text>
+          <Text style={mutedStyle}>{t("common.cancel")}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -1107,10 +1120,10 @@ function SessionTransferModalBody({
             }}
           >
             {busy
-              ? "Transferring…"
+              ? t("transfer.transferring")
               : mode === "move"
-                ? "Move session"
-                : "Create handoff"}
+                ? t("transfer.moveSubmit")
+                : t("transfer.handoffSubmit")}
           </Text>
         </Pressable>
       </View>
@@ -1133,11 +1146,12 @@ export function SessionTransferModal({
   onClose(): void;
   onArchiveWarnings(reference: WorkspaceRef, title: string, warnings: string[]): void;
 }) {
+  const { t } = useTranslation(messages);
   const title = !state
-    ? "Transfer session"
+    ? t("transfer.title")
     : state.mode === "move"
-      ? `Move · ${state.target.snapshot.title}`
-      : `Handoff · ${state.target.snapshot.title}`;
+      ? t("transfer.moveTitle", { name: state.target.snapshot.title })
+      : t("transfer.handoffTitle", { name: state.target.snapshot.title });
 
   return (
     <Modal
@@ -1185,6 +1199,7 @@ export function MoveProjectToCollectionModal({
   onClose(): void;
 }) {
   const toast = useToast();
+  const { t } = useTranslation(messages);
   const [busy, setBusy] = useState(false);
 
   const projectKey = target
@@ -1277,17 +1292,20 @@ export function MoveProjectToCollectionModal({
       if (ok) {
         toast.show(
           destination === "standalone"
-            ? `Moved ${target.label} to Standalone`
-            : `Moved ${target.label} to ${destination.displayName}`,
+            ? t("moveProject.movedStandaloneToast", { name: target.label })
+            : t("moveProject.movedCollectionToast", {
+                name: target.label,
+                collection: destination.displayName,
+              }),
           { variant: "success" },
         );
         onClose();
       } else {
-        toast.error(settings.saveError ?? "Failed to update collection");
+        toast.error(settings.saveError ?? t("moveProject.updateFailed"));
         void settings.reload();
       }
     },
-    [bindingKey, busy, onClose, projectKey, settings, target, toast, tree.collections],
+    [bindingKey, busy, onClose, projectKey, settings, t, target, toast, tree.collections],
   );
 
   const textStyle = useMemo(
@@ -1301,7 +1319,11 @@ export function MoveProjectToCollectionModal({
 
   return (
     <Modal
-      title={target ? `Move "${target.label}" to…` : "Move project"}
+      title={
+        target
+          ? t("moveProject.titleWithName", { name: target.label })
+          : t("moveProject.title")
+      }
       open={target !== null}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -1310,7 +1332,7 @@ export function MoveProjectToCollectionModal({
       <Modal.Content scrollable={false}>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
           {!settings ? (
-            <Text style={mutedStyle}>Host settings are loading or unavailable.</Text>
+            <Text style={mutedStyle}>{t("manage.hostSettingsUnavailable")}</Text>
           ) : (
             <>
               {tree.collections.map((collection) => (
@@ -1345,7 +1367,7 @@ export function MoveProjectToCollectionModal({
                 ]}
               >
                 <Icon name="FolderMinus" size={15} color={theme.colors.foregroundMuted} />
-                <Text style={mutedStyle}>Standalone (remove from collections)</Text>
+                <Text style={mutedStyle}>{t("moveProject.standaloneOption")}</Text>
               </Pressable>
 
               {target ? (
@@ -1363,7 +1385,7 @@ export function MoveProjectToCollectionModal({
                 >
                   <Icon name="FolderPlus" size={15} color={theme.colors.accent} />
                   <Text style={[textStyle, { color: theme.colors.accent }]}>
-                    New collection…
+                    {t("moveProject.newCollection")}
                   </Text>
                 </Pressable>
               ) : null}

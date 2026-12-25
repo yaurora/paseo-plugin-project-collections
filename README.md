@@ -1,25 +1,30 @@
 # Project Collections for Paseo
 
-A Paseo sidebar plugin that groups umbrella multi-repository directories into 3-level collapsible trees (`Collection` -> `Top-level / Sub-project` -> `Workspace`), lets you start sessions from either the umbrella root or any sub-project, and aggregates matching projects across machines using Paseo's native Git remote fingerprints.
+A Paseo sidebar plugin that organizes umbrella multi-repository directories into 3-level collapsible trees (`Collection` -> `Top-level / Git Sub-repo` -> `Workspace`), aggregates matching repositories across connected hosts by native Git remote fingerprints, and adds practical collection, project, and session workflows.
 
 Remote hosts do not need this plugin installed to participate in cross-host aggregation.
 
 ## Features
 
-- **Umbrella multi-repo auto-detection**: Detects parent directories containing child Git repositories on each host using strict path-boundary matching.
-- **3-level collapsible sidebar view**: `Collection` -> `Top-level` / `Sub-project` -> `Workspace`, with device-local collapse state and urgency-ordered status indicators (`needs_input` > `failed` > `running` > `waiting` > `attention` > `done`).
-- **Top-level or sub-project session creation**: Clicking `+` on a collection offers either the top-level directory or any sub-project (plus target host when multiple online hosts match) and opens Paseo's native New Workspace screen.
-- **Cross-host Git fingerprint aggregation**: Calls `projects.list()` on every connected host to read native `projectKey` (`remote:<host>/<path>`) values, clustering umbrellas across machines when child remote overlap is at least 50% and attaching remote-only sub-repos that match a collection's remote set.
-- **Sub-repo discovery**: Scans a local umbrella directory (1 level deep) via a read-only daemon RPC to surface unregistered Git repositories and origin remotes.
-- **Explicit overrides**: Host-scoped settings store custom collection names, icons, colors, ordering, top-level bindings, extra sub-projects, and exclusions across desktop, web, and mobile clients.
+- **Umbrella multi-repo auto-detection**: Groups registered Git sub-repositories under enclosing parent directories on each host using strict path-boundary matching, and absorbs child repos cleanly when a parent directory is attached via `extraProjectKeys`.
+- **Git-first sidebar hierarchy**: Shows Git repositories as first-class sub-projects (auto-expanded by default) and excludes plain non-Git subdirectories from the sidebar and create picker. Existing workspaces created under non-Git leaf directories fold silently into `Top-level`.
+- **Untitled workspace label cleanup**: Displays branch names or muted `Untitled session` text when an untitled workspace's default name matches its project or directory name.
+- **Cross-host Git fingerprint aggregation**: Calls `projects.list()` on every connected host to read native `projectKey` (`remote:<host>/<path>`) values, clustering umbrellas when child remote overlap is at least 50%.
+- **Multi-level session creation**: The collection `+` button opens a picker with `Top-level`, registered sub-projects, and discovered unregistered Git repositories (with breadcrumb drill-down for nested repos). Clicking `+` directly on a Git sub-repo opens or creates a session there immediately.
+- **Top-level agent dispatch tool**: Registers `collection_create_session` via `agent.open.before` for interactive sessions opened in directories containing Git sub-repositories, requiring an explicit session title and restricting targets to Git repos inside the caller's collection root.
+- **Context menus across every level**: Desktop right-click and mobile long-press menus for collections, projects, discovered repos, and workspaces, including rename, pin, labels, force-archive warning flow, open in file manager, move project to collection, move session, handoff session, and Markdown/JSON session export.
+- **In-plugin `paseo.json` editor**: **Project settings…** provides a structured form (`worktree`, `scripts`, `metadataGeneration`) plus a raw JSON tab with atomic saves and `mtimeMs`/`size` stale-write conflict checks, plus a shortcut to native Hosts settings.
+- **Bilingual UI (EN / `zh-CN`)**: Uses `defineTranslations` to switch automatically between English and Simplified Chinese with parity tests covering keys and `{{placeholder}}` variables.
 
 ## Architecture
 
 - `shared/settings.ts`: Dual-scope settings schemas (`collections` on host, `view-state` on device).
-- `shared/rpc.ts`: Zod RPC contract for `umbrella.scan_sub_repos`.
-- `shared/aggregate.ts`: Pure path-containment, cross-host fingerprint clustering, and status aggregation engine.
-- `server/scan.ts` & `index.server.ts`: Registers host settings and handles read-only 1-level Git subdirectory scanning.
-- `client/` & `index.client.tsx`: Cross-platform React Native sidebar view, settings screen, creation/management/workspace-action modals, and Command Center/keyboard shortcut integration (`Mod+Shift+G`).
+- `shared/rpc.ts`: Zod RPC contracts for `umbrella.scan_sub_repos`, `umbrella.open_in_file_manager`, `umbrella.export_session_file`, `umbrella.read_project_config`, and `umbrella.write_project_config`.
+- `shared/aggregate.ts`: Pure path-containment, umbrella absorption, cross-host fingerprint clustering, and status aggregation engine.
+- `shared/directory-tree.ts`: Pure Git-only child filtering, default expansion policy, and untitled workspace label resolution.
+- `shared/session-export.ts`: Markdown/JSON transcript formatter and handoff prompt builder.
+- `server/scan.ts`, `server/open-folder.ts`, `server/export-file.ts`, `server/project-config.ts`, `server/collection-tool.ts`, `index.server.ts`: Daemon handlers, atomic `paseo.json` IO, and `agent.open.before` tool injection.
+- `client/` & `index.client.tsx`: Cross-platform React Native UI, `client/locales/{en,zh-CN}.json` translations, context menu helpers isolated in `client/web.ts`, and Command Center/shortcut registration (`Mod+Shift+G`).
 
 ## Install
 

@@ -1,11 +1,18 @@
 {
   "name": "paseo-plugin-project-collections",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "Umbrella multi-repo project collections with cross-host Git fingerprint aggregation for Paseo",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yaurora/paseo-plugin-project-collections.git"
+  },
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
+    "assets/",
     "index.client.ts",
     "index.client.tsx",
     "index.server.ts",

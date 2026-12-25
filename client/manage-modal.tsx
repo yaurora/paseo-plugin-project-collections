@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useRpc, type PluginHostProps, type SettingsState } from "@getpaseo/plugin/client";
+import {
+  useRpc,
+  useTranslation,
+  type PluginHostProps,
+  type SettingsState,
+} from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import {
   extractRemoteKey,
@@ -16,6 +21,7 @@ import {
   type collectionsConfig,
   type RootBinding,
 } from "../shared/settings";
+import { messages } from "./messages";
 
 type CollectionsSettings = Extract<
   SettingsState<typeof collectionsConfig.schema>,
@@ -83,6 +89,7 @@ export function ManageCollectionModal({
   onClose(): void;
 }) {
   const toast = useToast();
+  const { t } = useTranslation(messages);
   const scanSubRepos = useRpc(scanSubReposRpc);
   const [draft, setDraft] = useState<CollectionConfigEntry>(() => draftFromCollection());
   const [saving, setSaving] = useState(false);
@@ -217,7 +224,7 @@ export function ManageCollectionModal({
   const handleScanPreview = useCallback(async () => {
     const root = draft.rootBindings[0];
     if (!root?.lastKnownRootPath) {
-      toast.error("Bind a top-level directory first to scan its subdirectories");
+      toast.error(t("manage.bindRootFirst"));
       return;
     }
     setScanning(true);
@@ -238,13 +245,13 @@ export function ManageCollectionModal({
     } finally {
       setScanning(false);
     }
-  }, [draft.rootBindings, scanSubRepos, toast]);
+  }, [draft.rootBindings, scanSubRepos, t, toast]);
 
   const handleSave = useCallback(async () => {
     if (!settings || saving) return;
     const trimmedName = draft.name.trim();
     if (!trimmedName) {
-      toast.error("Collection name is required");
+      toast.error(t("manage.nameRequired"));
       return;
     }
     setSaving(true);
@@ -267,13 +274,13 @@ export function ManageCollectionModal({
     );
     setSaving(false);
     if (ok) {
-      toast.show("Saved collection", { variant: "success" });
+      toast.show(t("manage.savedToast"), { variant: "success" });
       onClose();
     } else {
-      toast.error(settings.saveError ?? "Failed to save collection (reloading latest settings)");
+      toast.error(settings.saveError ?? t("manage.saveFailed"));
       void settings.reload();
     }
-  }, [draft, onClose, saving, settings, toast]);
+  }, [draft, onClose, saving, settings, t, toast]);
 
   const handleDelete = useCallback(async () => {
     if (!settings || !state?.collection?.configId || saving) return;
@@ -291,13 +298,13 @@ export function ManageCollectionModal({
     );
     setSaving(false);
     if (ok) {
-      toast.show("Removed collection override", { variant: "success" });
+      toast.show(t("manage.removedToast"), { variant: "success" });
       onClose();
     } else {
-      toast.error(settings.saveError ?? "Failed to delete collection");
+      toast.error(settings.saveError ?? t("manage.deleteFailed"));
       void settings.reload();
     }
-  }, [confirmDelete, onClose, saving, settings, state, toast]);
+  }, [confirmDelete, onClose, saving, settings, state, t, toast]);
 
   const handleExcludeAutoRoot = useCallback(async () => {
     if (!settings || !state?.collection || state.collection.isExplicit || saving) return;
@@ -317,13 +324,13 @@ export function ManageCollectionModal({
     );
     setSaving(false);
     if (ok) {
-      toast.show("Ungrouped auto-detected collection", { variant: "success" });
+      toast.show(t("manage.ungroupedToast"), { variant: "success" });
       onClose();
     } else {
-      toast.error(settings.saveError ?? "Failed to update exclusions");
+      toast.error(settings.saveError ?? t("manage.excludeFailed"));
       void settings.reload();
     }
-  }, [onClose, saving, settings, state, toast]);
+  }, [onClose, saving, settings, state, t, toast]);
 
   const labelStyle = useMemo(
     () => ({
@@ -369,7 +376,9 @@ export function ManageCollectionModal({
   );
 
   const modalTitle =
-    state?.mode === "edit" ? `Edit ${state.collection?.displayName ?? "collection"}` : "New collection";
+    state?.mode === "edit"
+      ? t("manage.editTitle", { name: state.collection?.displayName ?? "" })
+      : t("manage.newTitle");
 
   return (
     <Modal
@@ -383,19 +392,19 @@ export function ManageCollectionModal({
         <View style={styles.container}>
           <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
             {!settings ? (
-              <Text style={mutedStyle}>Host settings are loading or unavailable.</Text>
+              <Text style={mutedStyle}>{t("manage.hostSettingsUnavailable")}</Text>
             ) : (
               <>
-                <Text style={labelStyle}>NAME</Text>
+                <Text style={labelStyle}>{t("manage.name")}</Text>
                 <TextInput
                   value={draft.name}
                   onChangeText={(name) => setDraft((c) => ({ ...c, name }))}
-                  placeholder="e.g. Platform Suite"
+                  placeholder={t("manage.namePlaceholder")}
                   placeholderTextColor={theme.colors.foregroundMuted}
                   style={inputStyle}
                 />
 
-                <Text style={labelStyle}>ICON</Text>
+                <Text style={labelStyle}>{t("manage.icon")}</Text>
                 <View style={styles.chipWrap}>
                   {PRESET_COLLECTION_ICONS.map((iconName) => {
                     const selected = draft.icon === iconName;
@@ -424,7 +433,7 @@ export function ManageCollectionModal({
                   })}
                 </View>
 
-                <Text style={labelStyle}>COLOR</Text>
+                <Text style={labelStyle}>{t("manage.color")}</Text>
                 <View style={styles.chipWrap}>
                   {PRESET_COLLECTION_COLORS.map((color) => {
                     const selected = draft.color === color.key;
@@ -450,10 +459,8 @@ export function ManageCollectionModal({
                   })}
                 </View>
 
-                <Text style={labelStyle}>PROJECTS IN THIS COLLECTION</Text>
-                <Text style={mutedStyle}>
-                  Each selected project appears as its own collapsible branch inside the collection.
-                </Text>
+                <Text style={labelStyle}>{t("manage.projectsInCollection")}</Text>
+                <Text style={mutedStyle}>{t("manage.projectsInCollectionHint")}</Text>
                 {allProjects
                   .filter((p) => !boundRootSet.has(projectBindingKey(p.hostId, p.projectId)))
                   .map((project) => {
@@ -490,20 +497,16 @@ export function ManageCollectionModal({
                     );
                   })}
 
-                <Text style={labelStyle}>
-                  TOP-LEVEL UMBRELLA DIRECTORY (OPTIONAL · MAX 1 PER HOST)
-                </Text>
-                <Text style={mutedStyle}>
-                  Only for a parent folder wrapping child Git repos (for example, PerfectChina).
-                  Selecting a folder replaces any previous umbrella root on the same host.
-                </Text>
+                <Text style={labelStyle}>{t("manage.topLevelRoot")}</Text>
+                <Text style={mutedStyle}>{t("manage.topLevelRootHint")}</Text>
                 {draft.rootBindings
                   .filter((b) => !knownProjectKeys.has(projectBindingKey(b.hostId, b.projectId)))
                   .map((offline) => (
                     <View key={projectBindingKey(offline.hostId, offline.projectId)} style={rowStyle}>
                       <View style={styles.rowText}>
                         <Text style={mutedStyle}>
-                          {offline.lastKnownName ?? offline.projectId} (offline)
+                          {offline.lastKnownName ?? offline.projectId}
+                          {t("common.offlineSuffix")}
                         </Text>
                         {offline.lastKnownRootPath ? (
                           <Text numberOfLines={1} style={mutedStyle}>
@@ -569,17 +572,16 @@ export function ManageCollectionModal({
                   >
                     <Icon name="RefreshCw" size={14} color={theme.colors.foreground} />
                     <Text style={textStyle}>
-                      {scanning
-                        ? "Scanning subdirectories…"
-                        : "Scan top-level directory for Git remotes"}
+                      {scanning ? t("manage.scanning") : t("manage.scanForRemotes")}
                     </Text>
                   </Pressable>
                 ) : null}
                 {scanned ? (
                   <Text style={mutedStyle}>
-                    Found {scanned.length} subdirectories (
-                    {scanned.filter((r) => r.remoteKey).length} with Git remotes added to
-                    fingerprint set).
+                    {t("manage.scanSummary", {
+                      total: scanned.length,
+                      withRemote: scanned.filter((r) => r.remoteKey).length,
+                    })}
                   </Text>
                 ) : null}
 
@@ -600,7 +602,9 @@ export function ManageCollectionModal({
                         fontSize: theme.fontSize?.sm ?? 12,
                       }}
                     >
-                      {confirmDelete ? "Confirm delete override" : "Delete collection override"}
+                      {confirmDelete
+                        ? t("manage.confirmDeleteOverride")
+                        : t("manage.deleteOverride")}
                     </Text>
                   </Pressable>
                 ) : null}
@@ -619,7 +623,7 @@ export function ManageCollectionModal({
                         fontSize: theme.fontSize?.sm ?? 12,
                       }}
                     >
-                      Ungroup this auto-detected umbrella
+                      {t("manage.ungroupAuto")}
                     </Text>
                   </Pressable>
                 ) : null}
@@ -641,7 +645,7 @@ export function ManageCollectionModal({
               onPress={onClose}
               style={[rowStyle, styles.footerButton]}
             >
-              <Text style={mutedStyle}>Cancel</Text>
+              <Text style={mutedStyle}>{t("common.cancel")}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -661,7 +665,7 @@ export function ManageCollectionModal({
                   fontWeight: "600",
                 }}
               >
-                {saving ? "Saving…" : "Save"}
+                {saving ? t("common.saving") : t("common.save")}
               </Text>
             </Pressable>
           </View>

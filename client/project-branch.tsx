@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
+  useTranslation,
   useWorkspaces,
   type PluginHostSummary,
   type PluginSidebarViewProps,
@@ -20,6 +21,7 @@ import {
 } from "../shared/directory-tree";
 import type { WorkspaceSortMode } from "../shared/settings";
 import { DiscoveredDirList, type DiscoveredDirTarget } from "./discovered-dirs";
+import { messages } from "./messages";
 import { GroupStatusDot } from "./status-dot";
 import { pickScanPlacement, type SubReposCache } from "./use-sub-repos";
 import { webContextMenuProps, type ContextMenuPosition } from "./web";
@@ -140,6 +142,7 @@ export function TopLevelGroup({
     anchor: ContextMenuPosition | null,
   ): void;
 }) {
+  const { t } = useTranslation(messages);
   const displayPlacements = useMemo(
     () =>
       extraDisplayPlacements.length > 0
@@ -168,16 +171,19 @@ export function TopLevelGroup({
     () => onToggleCollapse(collectionId),
     [collectionId, onToggleCollapse],
   );
-  const handleCreate = useCallback(() => onCreate(placements, "Top-level"), [onCreate, placements]);
+  const handleCreate = useCallback(
+    () => onCreate(placements, t("common.topLevel")),
+    [onCreate, placements, t],
+  );
   const handleLongPress = useCallback(() => {
-    onOpenProjectContextMenu({ label: "Top-level", placements, isStandalone: false }, null);
-  }, [onOpenProjectContextMenu, placements]);
+    onOpenProjectContextMenu({ label: t("common.topLevel"), placements, isStandalone: false }, null);
+  }, [onOpenProjectContextMenu, placements, t]);
   const contextMenuProps = useMemo(
     () =>
       webContextMenuProps((pos) => {
-        onOpenProjectContextMenu({ label: "Top-level", placements, isStandalone: false }, pos);
+        onOpenProjectContextMenu({ label: t("common.topLevel"), placements, isStandalone: false }, pos);
       }),
-    [onOpenProjectContextMenu, placements],
+    [onOpenProjectContextMenu, placements, t],
   );
 
   const headerStyle = useMemo(
@@ -217,7 +223,9 @@ export function TopLevelGroup({
       <View style={headerStyle} {...contextMenuProps}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} top-level sessions`}
+          accessibilityLabel={
+            collapsed ? t("sidebar.expandTopLevelA11y") : t("sidebar.collapseTopLevelA11y")
+          }
           onPress={handleToggle}
           onLongPress={handleLongPress}
           style={styles.headerPressable}
@@ -229,7 +237,7 @@ export function TopLevelGroup({
           />
           <Icon name="Layers" size={13} color={view.theme.colors.foregroundMuted} />
           <Text numberOfLines={1} style={labelStyle}>
-            Top-level
+            {t("common.topLevel")}
           </Text>
           {workspaces.length > 0 ? <Text style={countStyle}>{workspaces.length}</Text> : null}
           {collapsed ? (
@@ -242,7 +250,7 @@ export function TopLevelGroup({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="New top-level workspace"
+          accessibilityLabel={t("sidebar.newTopLevelA11y")}
           onPress={handleCreate}
           hitSlop={6}
           style={styles.iconButton}
@@ -273,7 +281,7 @@ export function TopLevelGroup({
             paddingVertical: 3,
           }}
         >
-          No top-level workspaces
+          {t("sidebar.noTopLevelWorkspaces")}
         </Text>
       ) : null}
     </View>
@@ -347,6 +355,7 @@ export function ProjectBranch({
     anchor: ContextMenuPosition | null,
   ): void;
 }) {
+  const { t } = useTranslation(messages);
   const placementKeys = useMemo(() => {
     const set = new Set<string>();
     for (const p of project.placements) set.add(projectBindingKey(p.hostId, p.projectId));
@@ -517,7 +526,11 @@ export function ProjectBranch({
       <View style={headerStyle} {...contextMenuProps}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} project ${project.displayName}`}
+          accessibilityLabel={
+            collapsed
+              ? t("sidebar.expandProjectA11y", { name: project.displayName })
+              : t("sidebar.collapseProjectA11y", { name: project.displayName })
+          }
           onPress={handleToggle}
           onLongPress={handleLongPress}
           style={styles.headerPressable}
@@ -546,7 +559,7 @@ export function ProjectBranch({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`New workspace in ${project.displayName}`}
+          accessibilityLabel={t("sidebar.newWorkspaceProjectA11y", { name: project.displayName })}
           onPress={handleCreate}
           hitSlop={6}
           style={styles.iconButton}

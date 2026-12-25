@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   getPaseoClient,
   usePaseo,
+  useTranslation,
   type PluginSidebarViewProps,
   type ProjectRef,
 } from "@getpaseo/plugin/client";
@@ -22,6 +23,7 @@ import {
 } from "../shared/aggregate";
 import { sortSubRepos } from "../shared/directory-tree";
 import type { ScannedSubRepo } from "../shared/rpc";
+import { messages } from "./messages";
 import { pickScanPlacement, type SubReposCache } from "./use-sub-repos";
 
 export type CreateModalTarget =
@@ -70,6 +72,7 @@ export function CreateModal({
 }) {
   const paseo = usePaseo();
   const toast = useToast();
+  const { t } = useTranslation(messages);
   const [hostStep, setHostStep] = useState<HostPickerStep | null>(null);
   const [drillStack, setDrillStack] = useState<DrillFrame[]>([]);
   const [filterText, setFilterText] = useState("");
@@ -113,20 +116,20 @@ export function CreateModal({
     (placement: HostProjectRecord) => {
       const ref = projectRefsByKey.get(projectBindingKey(placement.hostId, placement.projectId));
       if (!ref) {
-        toast.error("Project reference is unavailable");
+        toast.error(t("create.projectRefUnavailable"));
         return;
       }
       resetAndClose();
       view.navigation.openProject(ref);
     },
-    [projectRefsByKey, resetAndClose, toast, view.navigation],
+    [projectRefsByKey, resetAndClose, t, toast, view.navigation],
   );
 
   const selectPlacements = useCallback(
     (placements: readonly HostProjectRecord[], label: string) => {
       const online = placements.filter((p) => p.isHostOnline);
       if (online.length === 0) {
-        toast.error(`No online host currently has "${label}" available`);
+        toast.error(t("create.noOnlineHostForLabel", { label }));
         return;
       }
       if (online.length === 1) {
@@ -135,7 +138,7 @@ export function CreateModal({
       }
       setHostStep({ label, placements: online });
     },
-    [openProjectPlacement, toast],
+    [openProjectPlacement, t, toast],
   );
 
   const createOrOpenDirectory = useCallback(
@@ -164,7 +167,9 @@ export function CreateModal({
         const created = await client.workspaces.create({
           source: { kind: "directory", path: input.path },
         });
-        toast.show(`Created workspace for ${input.name}`, { variant: "success" });
+        toast.show(t("sidebar.createdWorkspaceToast", { name: input.name }), {
+          variant: "success",
+        });
         onCreated?.();
         resetAndClose();
         if (created?.id) {
@@ -181,7 +186,7 @@ export function CreateModal({
         setCreatingPath(null);
       }
     },
-    [creatingPath, findRegisteredAt, onCreated, paseo, projectRefsByKey, resetAndClose, toast, view.navigation],
+    [creatingPath, findRegisteredAt, onCreated, paseo, projectRefsByKey, resetAndClose, t, toast, view.navigation],
   );
 
   const rootScanFrame = useMemo<DrillFrame | null>(() => {
@@ -372,13 +377,13 @@ export function CreateModal({
   const rootTitle =
     target?.kind === "collection"
       ? target.collection.displayName
-      : target?.label ?? "New session";
+      : (target?.label ?? t("create.title"));
 
   const modalTitle = activeHostStep
-    ? `Choose host for ${activeHostStep.label}`
+    ? t("create.chooseHost", { label: activeHostStep.label })
     : currentDrillFrame
-      ? `New session · ${currentDrillFrame.label}`
-      : `New session · ${rootTitle}`;
+      ? t("create.titleWithName", { name: currentDrillFrame.label })
+      : t("create.titleWithName", { name: rootTitle });
 
   const renderDiscoveredRow = (repo: ScannedSubRepo) => {
     const busy = creatingPath === repo.path;
@@ -429,7 +434,7 @@ export function CreateModal({
         {repo.hasChildren && activeScanFrame ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Browse inside ${repo.name}`}
+            accessibilityLabel={t("create.browseInsideA11y", { name: repo.name })}
             disabled={isBusyAny}
             onPress={() =>
               handleDrillInto({
@@ -472,7 +477,7 @@ export function CreateModal({
               style={styles.backRow}
             >
               <Icon name="ChevronLeft" size={13} color={view.theme.colors.foregroundMuted} />
-              <Text style={subStyle}>Back to targets</Text>
+              <Text style={subStyle}>{t("create.backToTargets")}</Text>
             </Pressable>
           ) : drillStack.length > 0 ? (
             <ScrollView
@@ -531,7 +536,7 @@ export function CreateModal({
                 <TextInput
                   value={filterText}
                   onChangeText={setFilterText}
-                  placeholder="Filter folders or repos…"
+                  placeholder={t("create.filterPlaceholder")}
                   placeholderTextColor={view.theme.colors.foregroundMuted}
                   style={[
                     styles.filterInput,
@@ -544,7 +549,7 @@ export function CreateModal({
                 {filterText ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Clear filter"
+                    accessibilityLabel={t("common.clearFilter")}
                     onPress={() => setFilterText("")}
                   >
                     <Icon name="X" size={13} color={view.theme.colors.foregroundMuted} />
@@ -573,7 +578,7 @@ export function CreateModal({
                       <View style={styles.optionText}>
                         <Text style={titleStyle}>
                           {placement.hostLabel}
-                          {isCurrentHost ? " (active)" : ""}
+                          {isCurrentHost ? t("common.activeSuffix") : ""}
                         </Text>
                         <Text numberOfLines={1} style={subStyle}>
                           {placement.rootPath}
@@ -588,11 +593,11 @@ export function CreateModal({
                   );
                 })
               ) : (
-                <Text style={subStyle}>No online host currently has this project available.</Text>
+                <Text style={subStyle}>{t("create.noOnlineHost")}</Text>
               )
             ) : currentDrillFrame ? (
               <>
-                <Text style={sectionStyle}>THIS LEVEL</Text>
+                <Text style={sectionStyle}>{t("create.thisLevel")}</Text>
                 <Pressable
                   accessibilityRole="button"
                   disabled={creatingPath !== null}
@@ -620,12 +625,12 @@ export function CreateModal({
               </>
             ) : target?.kind === "collection" ? (
               <>
-                <Text style={sectionStyle}>TOP-LEVEL (CROSS-REPO)</Text>
+                <Text style={sectionStyle}>{t("create.topLevelCrossRepo")}</Text>
                 <Pressable
                   accessibilityRole="button"
                   disabled={target.collection.topLevelPlacements.every((p) => !p.isHostOnline)}
                   onPress={() =>
-                    selectPlacements(target.collection.topLevelPlacements, "Top-level")
+                    selectPlacements(target.collection.topLevelPlacements, t("common.topLevel"))
                   }
                   style={[
                     cardStyle,
@@ -636,21 +641,25 @@ export function CreateModal({
                 >
                   <Icon name="Layers" size={15} color={view.theme.colors.accent} />
                   <View style={styles.optionText}>
-                    <Text style={titleStyle}>{target.collection.displayName} (Top-level)</Text>
+                    <Text style={titleStyle}>
+                      {target.collection.displayName} ({t("common.topLevel")})
+                    </Text>
                     <Text style={subStyle}>
                       {target.collection.topLevelPlacements.filter((p) => p.isHostOnline).length > 0
-                        ? `Available on ${target.collection.topLevelPlacements
-                            .filter((p) => p.isHostOnline)
-                            .map((p) => p.hostLabel)
-                            .join(", ")}`
-                        : "No online host has the top-level directory registered"}
+                        ? t("create.availableOn", {
+                            hosts: target.collection.topLevelPlacements
+                              .filter((p) => p.isHostOnline)
+                              .map((p) => p.hostLabel)
+                              .join(", "),
+                          })
+                        : t("create.noTopLevelOnline")}
                     </Text>
                   </View>
                 </Pressable>
 
                 {visibleSubProjects.length > 0 ? (
                   <>
-                    <Text style={sectionStyle}>SUB-PROJECTS</Text>
+                    <Text style={sectionStyle}>{t("create.subProjects")}</Text>
                     {visibleSubProjects.map((sub) => {
                       const onlinePlacements = sub.placements.filter((p) => p.isHostOnline);
                       const primaryOnline = pickScanPlacement(onlinePlacements, activeHostId);
@@ -688,14 +697,16 @@ export function CreateModal({
                               <Text numberOfLines={1} style={subStyle}>
                                 {onlinePlacements.length > 0
                                   ? onlinePlacements.map((p) => p.hostLabel).join(", ")
-                                  : "Host offline"}
+                                  : t("common.hostOffline")}
                               </Text>
                             </View>
                           </Pressable>
                           {primaryOnline ? (
                             <Pressable
                               accessibilityRole="button"
-                              accessibilityLabel={`Browse inside ${sub.displayName}`}
+                              accessibilityLabel={t("create.browseInsideA11y", {
+                                name: sub.displayName,
+                              })}
                               onPress={() =>
                                 handleDrillInto({
                                   label: sub.displayName,
@@ -728,7 +739,7 @@ export function CreateModal({
               </>
             ) : target?.kind === "directory" ? (
               <>
-                <Text style={sectionStyle}>TOP-LEVEL</Text>
+                <Text style={sectionStyle}>{t("create.topLevel")}</Text>
                 <Pressable
                   accessibilityRole="button"
                   disabled={creatingPath !== null}
@@ -747,7 +758,9 @@ export function CreateModal({
                     color={view.theme.colors.accent}
                   />
                   <View style={styles.optionText}>
-                    <Text style={titleStyle}>{target.label} (Top-level)</Text>
+                    <Text style={titleStyle}>
+                      {target.label} ({t("common.topLevel")})
+                    </Text>
                     <Text numberOfLines={1} style={subStyle}>
                       {target.rootPath}
                     </Text>
@@ -756,7 +769,7 @@ export function CreateModal({
               </>
             ) : target?.kind === "placements" && activeScanFrame ? (
               <>
-                <Text style={sectionStyle}>TOP-LEVEL</Text>
+                <Text style={sectionStyle}>{t("create.topLevel")}</Text>
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => selectPlacements(target.placements, target.label)}
@@ -768,7 +781,9 @@ export function CreateModal({
                     color={view.theme.colors.accent}
                   />
                   <View style={styles.optionText}>
-                    <Text style={titleStyle}>{target.label} (Top-level)</Text>
+                    <Text style={titleStyle}>
+                      {target.label} ({t("common.topLevel")})
+                    </Text>
                     <Text numberOfLines={1} style={subStyle}>
                       {activeScanFrame.rootPath}
                     </Text>
@@ -780,13 +795,11 @@ export function CreateModal({
             {!activeHostStep && activeScanFrame ? (
               <>
                 {activeScanEntry?.status === "loading" ? (
-                  <Text style={[subStyle, styles.statusText]}>
-                    Scanning subdirectories…
-                  </Text>
+                  <Text style={[subStyle, styles.statusText]}>{t("create.scanning")}</Text>
                 ) : activeScanEntry?.status === "error" ? (
                   <View style={styles.statusRow}>
                     <Text style={[subStyle, { flex: 1 }]}>
-                      Could not scan subdirectories: {activeScanEntry.error}
+                      {t("create.scanFailed", { error: activeScanEntry.error ?? "" })}
                     </Text>
                     <Pressable accessibilityRole="button" onPress={handleRefreshScan}>
                       <Icon name="RefreshCw" size={13} color={view.theme.colors.foregroundMuted} />
@@ -798,11 +811,13 @@ export function CreateModal({
                   <>
                     <View style={styles.sectionHeaderRow}>
                       <Text style={sectionStyle}>
-                        {isAtCollectionRoot ? "DISCOVERED GIT REPOS" : "GIT REPOSITORIES"}
+                        {isAtCollectionRoot
+                          ? t("create.discoveredGitRepos")
+                          : t("create.gitRepositories")}
                       </Text>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="Refresh directory scan"
+                        accessibilityLabel={t("create.refreshScanA11y")}
                         onPress={handleRefreshScan}
                         hitSlop={6}
                       >
@@ -821,7 +836,7 @@ export function CreateModal({
                 discoveredGitRepos.length === 0 &&
                 visibleSubProjects.length === 0 &&
                 normalizedFilter ? (
-                  <Text style={subStyle}>No matching repositories.</Text>
+                  <Text style={subStyle}>{t("create.noMatches")}</Text>
                 ) : null}
               </>
             ) : null}
