@@ -30,3 +30,16 @@ export const openInFileManagerRpc = defineRpc({
     ok: z.literal(true),
   }),
 });
+
+export const exportSessionFileRpc = defineRpc({
+  name: "umbrella.export_session_file",
+  input: z.object({
+    directory: z.string().min(1),
+    filename: z.string().min(1).max(160),
+    content: z.string().max(10_000_000),
+  }),
+  output: z.object({
+    filePath: z.string(),
+    byteLength: z.number().int().nonnegative(),
+  }),
+});

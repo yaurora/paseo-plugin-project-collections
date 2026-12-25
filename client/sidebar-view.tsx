@@ -30,6 +30,13 @@ import { FloatingContextMenu, type ContextMenuItemEntry } from "./context-menu";
 import { CreateModal, type CreateModalTarget } from "./create-modal";
 import { ManageCollectionModal, type ManageModalState } from "./manage-modal";
 import { ProjectBranch, type ProjectContextMenuTarget } from "./project-branch";
+import {
+  ExportSessionModal,
+  MoveProjectToCollectionModal,
+  SessionTransferModal,
+  type MoveProjectTarget,
+  type SessionTransferModalState,
+} from "./session-modals";
 import { GroupStatusDot } from "./status-dot";
 import { ProjectSnapshotFallbacks, useAggregatedProjects } from "./use-project-keys";
 import type { ContextMenuPosition } from "./web";
@@ -96,6 +103,9 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
   const [renameTarget, setRenameTarget] = useState<WorkspaceTarget | null>(null);
   const [labelsTarget, setLabelsTarget] = useState<WorkspaceTarget | null>(null);
   const [forceArchiveTarget, setForceArchiveTarget] = useState<ForceArchiveTarget | null>(null);
+  const [exportTarget, setExportTarget] = useState<WorkspaceTarget | null>(null);
+  const [transferState, setTransferState] = useState<SessionTransferModalState | null>(null);
+  const [moveProjectTarget, setMoveProjectTarget] = useState<MoveProjectTarget | null>(null);
 
   const config =
     hostSettings.status === "ready" ? hostSettings.values : DEFAULT_COLLECTIONS_CONFIG;
@@ -456,6 +466,27 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         });
       }
       items.push(
+        {
+          kind: "item",
+          id: "move-session",
+          label: "Move session to…",
+          icon: "ArrowRightLeft",
+          onSelect: () => setTransferState({ mode: "move", target }),
+        },
+        {
+          kind: "item",
+          id: "handoff-session",
+          label: "Handoff session…",
+          icon: "Send",
+          onSelect: () => setTransferState({ mode: "handoff", target }),
+        },
+        {
+          kind: "item",
+          id: "export-session",
+          label: "Export session…",
+          icon: "Download",
+          onSelect: () => setExportTarget(target),
+        },
         { kind: "separator", id: "sep-archive" },
         {
           kind: "item",
@@ -514,14 +545,14 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
           onSelect: () => void handleOpenFolder(primary.rootPath),
         });
       }
-      if (target.isStandalone && primary) {
+      if (primary) {
         items.push({
           kind: "item",
-          id: "add-to-collection",
-          label: "Add to collection…",
-          icon: "FolderPlus",
+          id: "move-to-collection",
+          label: "Move to collection…",
+          icon: "FolderInput",
           onSelect: () =>
-            setManageState({ mode: "create", initialExtraProject: primary }),
+            setMoveProjectTarget({ label: target.label, project: primary }),
         });
       }
       items.push(
@@ -1052,6 +1083,46 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         target={forceArchiveTarget}
         theme={view.theme}
         onClose={() => setForceArchiveTarget(null)}
+      />
+      <ExportSessionModal
+        target={exportTarget}
+        hostLabel={
+          exportTarget
+            ? (aggregated.hostsById.get(exportTarget.reference.hostId)?.label ??
+              exportTarget.reference.hostId)
+            : ""
+        }
+        projectName={
+          exportTarget
+            ? (aggregated.records.find(
+                (p) =>
+                  p.hostId === exportTarget.reference.hostId &&
+                  p.rootPath === exportTarget.snapshot.directory,
+              )?.displayName ?? null)
+            : null
+        }
+        theme={view.theme}
+        onClose={() => setExportTarget(null)}
+      />
+      <SessionTransferModal
+        state={transferState}
+        allProjects={aggregated.records}
+        hostsById={aggregated.hostsById}
+        view={view}
+        onClose={() => setTransferState(null)}
+        onArchiveWarnings={(reference, title, warnings) =>
+          setForceArchiveTarget({ reference, title, warnings })
+        }
+      />
+      <MoveProjectToCollectionModal
+        target={moveProjectTarget}
+        tree={tree}
+        settings={readyHostSettings}
+        theme={view.theme}
+        onCreateNewCollection={(project) =>
+          setManageState({ mode: "create", initialExtraProject: project })
+        }
+        onClose={() => setMoveProjectTarget(null)}
       />
     </View>
   );

@@ -97,11 +97,31 @@ export function ManageCollectionModal({
         ? settings.values.collections.find((entry) => entry.id === state.collection!.configId)
         : undefined;
     if (existingConfig) {
+      const countsByHost = new Map<string, number>();
+      for (const binding of existingConfig.rootBindings) {
+        countsByHost.set(binding.hostId, (countsByHost.get(binding.hostId) ?? 0) + 1);
+      }
+      const keptRoots: RootBinding[] = [];
+      const demotedExtras = [...existingConfig.extraProjectKeys];
+      const demotedRemotes = [...existingConfig.childRemoteKeys];
+      for (const binding of existingConfig.rootBindings) {
+        if ((countsByHost.get(binding.hostId) ?? 0) > 1) {
+          const pKey = projectBindingKey(binding.hostId, binding.projectId);
+          const known = allProjects.find(
+            (p) => projectBindingKey(p.hostId, p.projectId) === pKey,
+          );
+          const remote = known ? extractRemoteKey(known.projectKey) : null;
+          demotedExtras.push(remote ?? pKey);
+          if (remote) demotedRemotes.push(remote);
+        } else {
+          keptRoots.push(binding);
+        }
+      }
       setDraft({
         ...existingConfig,
-        rootBindings: [...existingConfig.rootBindings],
-        childRemoteKeys: [...existingConfig.childRemoteKeys],
-        extraProjectKeys: [...existingConfig.extraProjectKeys],
+        rootBindings: keptRoots,
+        childRemoteKeys: Array.from(new Set(demotedRemotes)),
+        extraProjectKeys: Array.from(new Set(demotedExtras)),
         excludedProjectKeys: [...existingConfig.excludedProjectKeys],
       });
     } else {
@@ -154,10 +174,12 @@ export function ManageCollectionModal({
           ),
         };
       }
+      // Enforce at most 1 top-level umbrella root per host so unrelated projects never flatten together.
+      const withoutSameHost = current.rootBindings.filter((b) => b.hostId !== project.hostId);
       return {
         ...current,
         rootBindings: [
-          ...current.rootBindings,
+          ...withoutSameHost,
           {
             hostId: project.hostId,
             projectId: project.projectId,
@@ -428,7 +450,53 @@ export function ManageCollectionModal({
                   })}
                 </View>
 
-                <Text style={labelStyle}>TOP-LEVEL UMBRELLA DIRECTORIES</Text>
+                <Text style={labelStyle}>PROJECTS IN THIS COLLECTION</Text>
+                <Text style={mutedStyle}>
+                  Each selected project appears as its own collapsible branch inside the collection.
+                </Text>
+                {allProjects
+                  .filter((p) => !boundRootSet.has(projectBindingKey(p.hostId, p.projectId)))
+                  .map((project) => {
+                    const key = projectBindingKey(project.hostId, project.projectId);
+                    const remote = extractRemoteKey(project.projectKey);
+                    const checked =
+                      selectedExtraSet.has(key) ||
+                      (remote !== null &&
+                        (selectedExtraSet.has(remote) || selectedRemoteSet.has(remote)));
+                    return (
+                      <Pressable
+                        key={`sub:${key}`}
+                        accessibilityRole="button"
+                        onPress={() => toggleSubProject(project)}
+                        style={[
+                          rowStyle,
+                          checked ? { borderColor: theme.colors.accent } : undefined,
+                        ]}
+                      >
+                        <Icon
+                          name={checked ? "Check" : "Folder"}
+                          size={14}
+                          color={checked ? theme.colors.accent : theme.colors.foregroundMuted}
+                        />
+                        <View style={styles.rowText}>
+                          <Text style={textStyle}>
+                            {project.displayName} · {project.hostLabel}
+                          </Text>
+                          <Text numberOfLines={1} style={mutedStyle}>
+                            {remote ?? project.rootPath}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+
+                <Text style={labelStyle}>
+                  TOP-LEVEL UMBRELLA DIRECTORY (OPTIONAL · MAX 1 PER HOST)
+                </Text>
+                <Text style={mutedStyle}>
+                  Only for a parent folder wrapping child Git repos (for example, PerfectChina).
+                  Selecting a folder replaces any previous umbrella root on the same host.
+                </Text>
                 {draft.rootBindings
                   .filter((b) => !knownProjectKeys.has(projectBindingKey(b.hostId, b.projectId)))
                   .map((offline) => (
@@ -514,43 +582,6 @@ export function ManageCollectionModal({
                     fingerprint set).
                   </Text>
                 ) : null}
-
-                <Text style={labelStyle}>EXTRA SUB-PROJECTS (MANUAL OVERRIDE)</Text>
-                {allProjects
-                  .filter((p) => !boundRootSet.has(projectBindingKey(p.hostId, p.projectId)))
-                  .map((project) => {
-                    const key = projectBindingKey(project.hostId, project.projectId);
-                    const remote = extractRemoteKey(project.projectKey);
-                    const checked =
-                      selectedExtraSet.has(key) ||
-                      (remote !== null &&
-                        (selectedExtraSet.has(remote) || selectedRemoteSet.has(remote)));
-                    return (
-                      <Pressable
-                        key={`sub:${key}`}
-                        accessibilityRole="button"
-                        onPress={() => toggleSubProject(project)}
-                        style={[
-                          rowStyle,
-                          checked ? { borderColor: theme.colors.accent } : undefined,
-                        ]}
-                      >
-                        <Icon
-                          name={checked ? "Check" : "Folder"}
-                          size={14}
-                          color={checked ? theme.colors.accent : theme.colors.foregroundMuted}
-                        />
-                        <View style={styles.rowText}>
-                          <Text style={textStyle}>
-                            {project.displayName} · {project.hostLabel}
-                          </Text>
-                          <Text numberOfLines={1} style={mutedStyle}>
-                            {remote ?? project.rootPath}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    );
-                  })}
 
                 {state?.mode === "edit" && state.collection?.configId ? (
                   <Pressable

@@ -358,6 +358,28 @@ export function buildProjectCollections(input: {
     }
   }
 
+  function attachUmbrellaAsMember(draft: CollectionDraft, umbrella: HostUmbrella): void {
+    draft.hostIds.add(umbrella.parent.hostId);
+    consumedUmbrellaKeys.add(umbrella.parentBindingKey);
+    explicitlyAssignedProjectKeys.add(umbrella.parentBindingKey);
+
+    const parentRemote = extractRemoteKey(umbrella.parent.projectKey);
+    if (parentRemote) draft.childRemoteKeys.add(parentRemote);
+    if (!isExcludedByEntry(umbrella.parent, draft.excludedKeys)) {
+      draft.memberProjects.push(umbrella.parent);
+    }
+
+    for (const child of umbrella.children) {
+      const remote = extractRemoteKey(child.projectKey);
+      if (remote) draft.childRemoteKeys.add(remote);
+      if (isExcludedByEntry(child, draft.excludedKeys)) {
+        continue;
+      }
+      draft.memberProjects.push(child);
+      explicitlyAssignedProjectKeys.add(projectBindingKey(child.hostId, child.projectId));
+    }
+  }
+
   for (const entry of config.collections) {
     const bindingSet = new Set(
       entry.rootBindings.map((b) => projectBindingKey(b.hostId, b.projectId)),
@@ -380,10 +402,27 @@ export function buildProjectCollections(input: {
       hostIds: new Set(),
     };
 
-    // Match explicit root bindings first.
+    // Match explicit root bindings first. When a single host binds >1 project
+    // (e.g. a legacy multi-project collection), render them as separate sub-projects
+    // instead of flattening their workspaces under one Top-level section.
+    const matchedRootUmbrellas: HostUmbrella[] = [];
     for (const umbrella of umbrellas) {
       if (consumedUmbrellaKeys.has(umbrella.parentBindingKey)) continue;
       if (bindingSet.has(umbrella.parentBindingKey)) {
+        matchedRootUmbrellas.push(umbrella);
+      }
+    }
+    const rootCountByHost = new Map<string, number>();
+    for (const umbrella of matchedRootUmbrellas) {
+      rootCountByHost.set(
+        umbrella.parent.hostId,
+        (rootCountByHost.get(umbrella.parent.hostId) ?? 0) + 1,
+      );
+    }
+    for (const umbrella of matchedRootUmbrellas) {
+      if ((rootCountByHost.get(umbrella.parent.hostId) ?? 0) > 1) {
+        attachUmbrellaAsMember(draft, umbrella);
+      } else {
         attachUmbrella(draft, umbrella);
       }
     }

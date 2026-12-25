@@ -136,6 +136,10 @@ export function TopLevelGroup({
     for (const p of placements) set.add(projectBindingKey(p.hostId, p.projectId));
     return set;
   }, [placements]);
+  const hasDistinctProjectNames = useMemo(
+    () => new Set(placements.map((p) => p.displayName)).size > 1,
+    [placements],
+  );
 
   const workspaces = useSortedProjectWorkspaces({
     placementKeys,
@@ -239,6 +243,7 @@ export function TopLevelGroup({
               indent={34}
               hostLabel={hostsById.get(wsRef.hostId)?.label ?? wsRef.hostId}
               showHostBadge={showHostBadge}
+              showProjectName={hasDistinctProjectNames}
               onOpenContextMenu={onOpenWorkspaceContextMenu}
             />
           ))

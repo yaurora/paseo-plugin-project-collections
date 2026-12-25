@@ -268,4 +268,65 @@ describe("buildProjectCollections", () => {
       "unwanted",
     ]);
   });
+
+  it("demotes legacy multi-root bindings on the same host into separate sub-projects while keeping 1-per-host umbrellas as top-level", () => {
+    const config: CollectionsConfigValues = {
+      ...DEFAULT_COLLECTIONS_CONFIG,
+      collections: [
+        {
+          id: "col_perfect",
+          name: "PerfectChina",
+          icon: "Layers",
+          color: "rose",
+          rootBindings: [
+            { hostId: "mac", projectId: "pc_mac" },
+            { hostId: "remote", projectId: "pc_remote" },
+          ],
+          childRemoteKeys: [],
+          extraProjectKeys: [],
+          excludedProjectKeys: [],
+        },
+        {
+          id: "col_tools",
+          name: "Tools",
+          icon: "Rocket",
+          color: "purple",
+          rootBindings: [
+            { hostId: "mac", projectId: "t_sdlc" },
+            { hostId: "mac", projectId: "t_mesh" },
+            { hostId: "mac", projectId: "t_design" },
+            { hostId: "mac", projectId: "t_paseo" },
+          ],
+          childRemoteKeys: [],
+          extraProjectKeys: [],
+          excludedProjectKeys: [],
+        },
+      ],
+    };
+
+    const tree = buildProjectCollections({
+      config,
+      projects: [
+        makeProject({ hostId: "mac", projectId: "pc_mac", rootPath: "/Users/yang/repos/PerfectChina", kind: "non_git" }),
+        makeProject({ hostId: "remote", projectId: "pc_remote", rootPath: "/Users/deven/repos/PerfectChina", kind: "non_git" }),
+        makeProject({ hostId: "mac", projectId: "t_sdlc", rootPath: "/Users/yang/repos/SDLC", projectKey: "remote:github.com/acme/sdlc" }),
+        makeProject({ hostId: "mac", projectId: "t_mesh", rootPath: "/Users/yang/repos/agentmesh", projectKey: "remote:github.com/acme/agentmesh" }),
+        makeProject({ hostId: "mac", projectId: "t_design", rootPath: "/Users/yang/repos/open-design", projectKey: "remote:github.com/acme/open-design" }),
+        makeProject({ hostId: "mac", projectId: "t_paseo", rootPath: "/Users/yang/repos/Paseo", projectKey: "remote:github.com/getpaseo/paseo" }),
+      ],
+    });
+
+    const perfect = tree.collections.find((c) => c.displayName === "PerfectChina");
+    expect(perfect?.topLevelPlacements.map((p) => p.hostId).sort()).toEqual(["mac", "remote"]);
+    expect(perfect?.subProjects).toHaveLength(0);
+
+    const tools = tree.collections.find((c) => c.displayName === "Tools");
+    expect(tools?.topLevelPlacements).toHaveLength(0);
+    expect(tools?.subProjects.map((s) => s.displayName)).toEqual([
+      "agentmesh",
+      "open-design",
+      "Paseo",
+      "SDLC",
+    ]);
+  });
 });
