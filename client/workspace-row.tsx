@@ -1,13 +1,23 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   usePaseo,
   useWorkspace,
+  useWorkspaces,
   type PluginSidebarViewProps,
   type WorkspaceRef,
 } from "@getpaseo/plugin/client";
-import { Icon, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, Modal, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { StatusDot } from "./status-dot";
+import { webContextMenuProps, type ContextMenuPosition } from "./web";
+
+export interface WorkspaceMenuSnapshot {
+  title: string;
+  pinned: boolean;
+  directory: string;
+  branch: string | null;
+  labels: readonly string[];
+}
 
 export interface WorkspaceRowProps {
   reference: WorkspaceRef;
@@ -16,7 +26,11 @@ export interface WorkspaceRowProps {
   hostLabel?: string | null;
   showHostBadge?: boolean;
   showProjectName?: boolean;
-  onOpenActions(reference: WorkspaceRef, snapshot: { title: string; pinned: boolean }): void;
+  onOpenContextMenu(
+    reference: WorkspaceRef,
+    snapshot: WorkspaceMenuSnapshot,
+    anchor: ContextMenuPosition | null,
+  ): void;
 }
 
 export function WorkspaceRow({
@@ -26,7 +40,7 @@ export function WorkspaceRow({
   hostLabel,
   showHostBadge = false,
   showProjectName = false,
-  onOpenActions,
+  onOpenContextMenu,
 }: WorkspaceRowProps) {
   const workspace = useWorkspace(reference, (item) => ({
     title: item.title,
@@ -35,6 +49,8 @@ export function WorkspaceRow({
     indicatorLabel: item.indicatorLabel,
     branch: item.branch,
     pinnedAt: item.pinnedAt,
+    directory: item.directory,
+    labels: item.labels,
     projectDisplayName: item.projectDisplayName,
   }));
 
@@ -46,10 +62,36 @@ export function WorkspaceRow({
 
   const label = workspace ? (workspace.title ?? workspace.name) : "";
   const isPinned = Boolean(workspace?.pinnedAt);
+  const directory = workspace?.directory ?? "";
+  const branch = workspace?.branch ?? null;
+  const labels = workspace?.labels;
 
-  const handleActions = useCallback(() => {
-    onOpenActions(reference, { title: label, pinned: isPinned });
-  }, [isPinned, label, onOpenActions, reference]);
+  const buildSnapshot = useCallback(
+    (): WorkspaceMenuSnapshot => ({
+      title: label,
+      pinned: isPinned,
+      directory,
+      branch,
+      labels: labels ?? [],
+    }),
+    [branch, directory, isPinned, label, labels],
+  );
+
+  const handleLongPress = useCallback(() => {
+    onOpenContextMenu(reference, buildSnapshot(), null);
+  }, [buildSnapshot, onOpenContextMenu, reference]);
+
+  const handleButtonMenu = useCallback(() => {
+    onOpenContextMenu(reference, buildSnapshot(), null);
+  }, [buildSnapshot, onOpenContextMenu, reference]);
+
+  const contextMenuProps = useMemo(
+    () =>
+      webContextMenuProps((pos) => {
+        onOpenContextMenu(reference, buildSnapshot(), pos);
+      }),
+    [buildSnapshot, onOpenContextMenu, reference],
+  );
 
   const containerStyle = useMemo(
     () => [
@@ -110,12 +152,12 @@ export function WorkspaceRow({
   const hasSecondary = metaParts.length > 0 || (showHostBadge && Boolean(hostLabel));
 
   return (
-    <View style={containerStyle}>
+    <View style={containerStyle} {...contextMenuProps}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open workspace ${label}`}
         onPress={open}
-        onLongPress={handleActions}
+        onLongPress={handleLongPress}
         style={styles.mainPressable}
       >
         <View style={styles.primaryLine}>
@@ -147,7 +189,7 @@ export function WorkspaceRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Actions for ${label}`}
-        onPress={handleActions}
+        onPress={handleButtonMenu}
         hitSlop={6}
         style={styles.actionButton}
       >
@@ -157,119 +199,48 @@ export function WorkspaceRow({
   );
 }
 
-export interface WorkspaceActionTarget {
+export interface WorkspaceTarget {
   reference: WorkspaceRef;
-  title: string;
-  pinned: boolean;
+  snapshot: WorkspaceMenuSnapshot;
 }
 
-export function WorkspaceActionModal({
+export function WorkspaceRenameModal({
   target,
   theme,
   onClose,
 }: {
-  target: WorkspaceActionTarget | null;
+  target: WorkspaceTarget | null;
   theme: PluginSidebarViewProps["theme"];
   onClose(): void;
 }) {
   const paseo = usePaseo();
   const toast = useToast();
-  const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
-  const [confirmArchive, setConfirmArchive] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const resetAndClose = useCallback(() => {
-    setRenaming(false);
-    setDraftTitle("");
-    setConfirmArchive(false);
-    setBusy(false);
-    onClose();
-  }, [onClose]);
-
-  const handleTogglePin = useCallback(async () => {
-    if (!target || busy) return;
-    setBusy(true);
-    try {
-      await paseo.workspaces.ref(target.reference).setPinned(!target.pinned);
-      toast.show(target.pinned ? "Unpinned workspace" : "Pinned workspace", { variant: "success" });
-      resetAndClose();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
-      setBusy(false);
-    }
-  }, [busy, paseo.workspaces, resetAndClose, target, toast]);
-
-  const startRename = useCallback(() => {
+  useEffect(() => {
     if (!target) return;
-    setDraftTitle(target.title);
-    setRenaming(true);
-    setConfirmArchive(false);
+    setDraftTitle(target.snapshot.title);
+    setBusy(false);
   }, [target]);
 
-  const submitRename = useCallback(async () => {
+  const submit = useCallback(async () => {
     if (!target || busy) return;
     setBusy(true);
     try {
       const trimmed = draftTitle.trim();
       await paseo.workspaces.ref(target.reference).setTitle(trimmed || null);
       toast.show("Updated workspace title", { variant: "success" });
-      resetAndClose();
+      onClose();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
       setBusy(false);
     }
-  }, [busy, draftTitle, paseo.workspaces, resetAndClose, target, toast]);
+  }, [busy, draftTitle, onClose, paseo.workspaces, target, toast]);
 
-  const handleArchive = useCallback(async () => {
-    if (!target || busy) return;
-    if (!confirmArchive) {
-      setConfirmArchive(true);
-      setRenaming(false);
-      return;
-    }
-    setBusy(true);
-    try {
-      const result = await paseo.workspaces.ref(target.reference).archive();
-      if (result.archivedAt) {
-        toast.show("Archived workspace", { variant: "success" });
-        resetAndClose();
-      } else {
-        const reason =
-          result.error ??
-          (result.warnings && result.warnings.length > 0
-            ? result.warnings.map((w) => w.message).join("\n")
-            : "Archive was blocked by warnings.");
-        toast.error(reason);
-        setBusy(false);
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
-      setBusy(false);
-    }
-  }, [busy, confirmArchive, paseo.workspaces, resetAndClose, target, toast]);
-
-  const titleStyle = useMemo(
-    () => ({ color: theme.colors.foreground, fontSize: theme.fontSize?.base ?? 14 }),
-    [theme.colors.foreground, theme.fontSize?.base],
-  );
   const mutedStyle = useMemo(
     () => ({ color: theme.colors.foregroundMuted, fontSize: theme.fontSize?.sm ?? 12 }),
     [theme.colors.foregroundMuted, theme.fontSize?.sm],
-  );
-  const dangerStyle = useMemo(
-    () => ({ color: theme.colors.statusDanger, fontSize: theme.fontSize?.base ?? 14 }),
-    [theme.colors.statusDanger, theme.fontSize?.base],
-  );
-  const itemStyle = useMemo(
-    () => [
-      styles.modalItem,
-      {
-        backgroundColor: theme.colors.surface1,
-        borderColor: theme.colors.border,
-      },
-    ],
-    [theme.colors.border, theme.colors.surface1],
   );
   const inputStyle = useMemo(
     () => [
@@ -286,96 +257,353 @@ export function WorkspaceActionModal({
 
   return (
     <Modal
-      title={target?.title || "Workspace actions"}
+      title="Rename workspace"
       open={target !== null}
       onOpenChange={(open) => {
-        if (!open) resetAndClose();
+        if (!open) onClose();
       }}
     >
       <Modal.Content>
         <View style={styles.modalBody}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={() => void handleTogglePin()}
-            style={itemStyle}
-          >
-            <Icon
-              name={target?.pinned ? "PinOff" : "Pin"}
-              size={15}
-              color={theme.colors.foreground}
-            />
-            <Text style={titleStyle}>{target?.pinned ? "Unpin" : "Pin to top"}</Text>
-          </Pressable>
-
-          {!renaming ? (
+          <Text style={mutedStyle}>Leave blank to restore default name</Text>
+          <TextInput
+            value={draftTitle}
+            onChangeText={setDraftTitle}
+            placeholder="Workspace title"
+            placeholderTextColor={theme.colors.foregroundMuted}
+            autoFocus
+            style={inputStyle}
+            onSubmitEditing={() => void submit()}
+          />
+          <View style={styles.modalFooterRow}>
             <Pressable
               accessibilityRole="button"
               disabled={busy}
-              onPress={startRename}
-              style={itemStyle}
+              onPress={onClose}
+              style={[
+                styles.modalItem,
+                styles.flexButton,
+                { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
+              ]}
             >
-              <Icon name="Pencil" size={15} color={theme.colors.foreground} />
-              <Text style={titleStyle}>Rename</Text>
+              <Text style={mutedStyle}>Cancel</Text>
             </Pressable>
-          ) : (
-            <View style={styles.renameBox}>
-              <Text style={mutedStyle}>Leave blank to restore default name</Text>
-              <TextInput
-                value={draftTitle}
-                onChangeText={setDraftTitle}
-                placeholder="Workspace title"
-                placeholderTextColor={theme.colors.foregroundMuted}
-                autoFocus
-                style={inputStyle}
-                onSubmitEditing={() => void submitRename()}
-              />
-              <View style={styles.renameActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={() => setRenaming(false)}
-                  style={[itemStyle, styles.flexButton]}
-                >
-                  <Text style={mutedStyle}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={() => void submitRename()}
-                  style={[
-                    styles.modalItem,
-                    styles.flexButton,
-                    { backgroundColor: theme.colors.accent, borderColor: theme.colors.accent },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color: theme.colors.accentForeground,
-                      fontSize: theme.fontSize?.base ?? 14,
-                    }}
-                  >
-                    Save
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          )}
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => void submit()}
+              style={[
+                styles.modalItem,
+                styles.flexButton,
+                { backgroundColor: theme.colors.accent, borderColor: theme.colors.accent },
+              ]}
+            >
+              <Text
+                style={{
+                  color: theme.colors.accentForeground,
+                  fontSize: theme.fontSize?.base ?? 14,
+                  fontWeight: "600",
+                }}
+              >
+                {busy ? "Saving…" : "Save"}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal.Content>
+    </Modal>
+  );
+}
 
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={() => void handleArchive()}
-            style={[
-              itemStyle,
-              confirmArchive ? { borderColor: theme.colors.statusDanger } : undefined,
-            ]}
+function LabelsEditorBody({
+  target,
+  theme,
+  onClose,
+}: {
+  target: WorkspaceTarget;
+  theme: PluginSidebarViewProps["theme"];
+  onClose(): void;
+}) {
+  const paseo = usePaseo();
+  const toast = useToast();
+  const liveLabels = useWorkspace(target.reference, (item) => item.labels);
+  const labelGroups = useWorkspaces({ groupBy: (item) => item.labels });
+  const [newLabel, setNewLabel] = useState("");
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
+
+  const assignedSet = useMemo(
+    () => new Set(liveLabels ?? target.snapshot.labels),
+    [liveLabels, target.snapshot.labels],
+  );
+
+  const allLabels = useMemo(() => {
+    const names = new Set<string>(assignedSet);
+    for (const group of labelGroups) {
+      if (group.key.trim()) names.add(group.key);
+    }
+    return Array.from(names).sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: "base" }),
+    );
+  }, [assignedSet, labelGroups]);
+
+  const toggleLabel = useCallback(
+    async (name: string, assigned: boolean) => {
+      const trimmed = name.trim();
+      if (!trimmed || busyLabel !== null) return;
+      setBusyLabel(trimmed);
+      try {
+        await paseo.workspaces.ref(target.reference).setLabel(trimmed, { assigned });
+        if (assigned && trimmed === newLabel.trim()) {
+          setNewLabel("");
+        }
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : String(error));
+      } finally {
+        setBusyLabel(null);
+      }
+    },
+    [busyLabel, newLabel, paseo.workspaces, target.reference, toast],
+  );
+
+  const textStyle = useMemo(
+    () => ({ color: theme.colors.foreground, fontSize: theme.fontSize?.sm ?? 12 }),
+    [theme.colors.foreground, theme.fontSize?.sm],
+  );
+  const mutedStyle = useMemo(
+    () => ({ color: theme.colors.foregroundMuted, fontSize: (theme.fontSize?.sm ?? 12) - 1 }),
+    [theme.colors.foregroundMuted, theme.fontSize?.sm],
+  );
+  const inputStyle = useMemo(
+    () => [
+      styles.input,
+      styles.flexInput,
+      {
+        color: theme.colors.foreground,
+        backgroundColor: theme.colors.surface1,
+        borderColor: theme.colors.border,
+        fontSize: theme.fontSize?.sm ?? 12,
+      },
+    ],
+    [theme.colors.border, theme.colors.foreground, theme.colors.surface1, theme.fontSize?.sm],
+  );
+
+  return (
+    <View style={styles.labelsContainer}>
+      <View style={styles.addLabelRow}>
+        <TextInput
+          value={newLabel}
+          onChangeText={setNewLabel}
+          placeholder="Add new label…"
+          placeholderTextColor={theme.colors.foregroundMuted}
+          style={inputStyle}
+          onSubmitEditing={() => void toggleLabel(newLabel, true)}
+        />
+        <Pressable
+          accessibilityRole="button"
+          disabled={!newLabel.trim() || busyLabel !== null}
+          onPress={() => void toggleLabel(newLabel, true)}
+          style={[
+            styles.addLabelButton,
+            { backgroundColor: theme.colors.accent },
+            !newLabel.trim() || busyLabel !== null ? styles.disabled : undefined,
+          ]}
+        >
+          <Text
+            style={{
+              color: theme.colors.accentForeground,
+              fontSize: theme.fontSize?.sm ?? 12,
+              fontWeight: "600",
+            }}
           >
-            <Icon name="Archive" size={15} color={theme.colors.statusDanger} />
-            <Text style={dangerStyle}>
-              {confirmArchive ? "Confirm archive workspace" : "Archive workspace"}
-            </Text>
-          </Pressable>
+            Add
+          </Text>
+        </Pressable>
+      </View>
+
+      <ScrollView style={styles.labelsScroll} contentContainerStyle={styles.labelsList}>
+        {allLabels.length === 0 ? (
+          <Text style={mutedStyle}>No labels yet. Add one above to organize workspaces.</Text>
+        ) : (
+          allLabels.map((name) => {
+            const assigned = assignedSet.has(name);
+            return (
+              <Pressable
+                key={name}
+                accessibilityRole="button"
+                disabled={busyLabel !== null}
+                onPress={() => void toggleLabel(name, !assigned)}
+                style={[
+                  styles.modalItem,
+                  {
+                    backgroundColor: theme.colors.surface1,
+                    borderColor: assigned ? theme.colors.accent : theme.colors.border,
+                  },
+                ]}
+              >
+                <Icon
+                  name={assigned ? "Check" : "Tag"}
+                  size={14}
+                  color={assigned ? theme.colors.accent : theme.colors.foregroundMuted}
+                />
+                <Text numberOfLines={1} style={[textStyle, { flex: 1 }]}>
+                  {name}
+                </Text>
+              </Pressable>
+            );
+          })
+        )}
+      </ScrollView>
+
+      <Pressable
+        accessibilityRole="button"
+        onPress={onClose}
+        style={[
+          styles.modalItem,
+          styles.doneButton,
+          { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
+        ]}
+      >
+        <Text style={textStyle}>Done</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+export function WorkspaceLabelsModal({
+  target,
+  theme,
+  onClose,
+}: {
+  target: WorkspaceTarget | null;
+  theme: PluginSidebarViewProps["theme"];
+  onClose(): void;
+}) {
+  return (
+    <Modal
+      title={target ? `Labels · ${target.snapshot.title}` : "Workspace labels"}
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <Modal.Content scrollable={false}>
+        {target ? <LabelsEditorBody target={target} theme={theme} onClose={onClose} /> : null}
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+export interface ForceArchiveTarget {
+  reference: WorkspaceRef;
+  title: string;
+  warnings: readonly string[];
+}
+
+export function WorkspaceForceArchiveModal({
+  target,
+  theme,
+  onClose,
+}: {
+  target: ForceArchiveTarget | null;
+  theme: PluginSidebarViewProps["theme"];
+  onClose(): void;
+}) {
+  const paseo = usePaseo();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+
+  const handleForceArchive = useCallback(async () => {
+    if (!target || busy) return;
+    setBusy(true);
+    try {
+      const result = await paseo.workspaces.ref(target.reference).archive({ force: true });
+      if (result.archivedAt) {
+        toast.show("Archived workspace", { variant: "success" });
+        onClose();
+      } else {
+        toast.error(result.error ?? "Failed to force archive workspace");
+        setBusy(false);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+      setBusy(false);
+    }
+  }, [busy, onClose, paseo.workspaces, target, toast]);
+
+  const textStyle = useMemo(
+    () => ({ color: theme.colors.foreground, fontSize: theme.fontSize?.sm ?? 12 }),
+    [theme.colors.foreground, theme.fontSize?.sm],
+  );
+  const warningStyle = useMemo(
+    () => ({ color: theme.colors.statusWarning, fontSize: theme.fontSize?.sm ?? 12 }),
+    [theme.colors.statusWarning, theme.fontSize?.sm],
+  );
+
+  return (
+    <Modal
+      title={target ? `Archive "${target.title}"?` : "Archive workspace"}
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <Modal.Content>
+        <View style={styles.modalBody}>
+          <Text style={textStyle}>
+            Archiving was blocked by warnings. Review them before forcing archive:
+          </Text>
+          {target?.warnings.map((warning, idx) => (
+            <View
+              key={`${idx}:${warning}`}
+              style={[
+                styles.warningBox,
+                {
+                  backgroundColor: theme.colors.surface1,
+                  borderColor: theme.colors.statusWarning,
+                },
+              ]}
+            >
+              <Icon name="AlertTriangle" size={14} color={theme.colors.statusWarning} />
+              <Text style={[warningStyle, { flex: 1 }]}>{warning}</Text>
+            </View>
+          ))}
+          <View style={styles.modalFooterRow}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={onClose}
+              style={[
+                styles.modalItem,
+                styles.flexButton,
+                { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
+              ]}
+            >
+              <Text style={textStyle}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => void handleForceArchive()}
+              style={[
+                styles.modalItem,
+                styles.flexButton,
+                {
+                  backgroundColor: theme.colors.statusDanger,
+                  borderColor: theme.colors.statusDanger,
+                },
+              ]}
+            >
+              <Text
+                style={{
+                  color: theme.colors.accentForeground,
+                  fontSize: theme.fontSize?.sm ?? 12,
+                  fontWeight: "600",
+                }}
+              >
+                {busy ? "Archiving…" : "Force archive"}
+              </Text>
+            </Pressable>
+          </View>
         </View>
       </Modal.Content>
     </Modal>
@@ -435,10 +663,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
   },
-  renameBox: {
-    gap: 8,
-  },
-  renameActions: {
+  modalFooterRow: {
     flexDirection: "row",
     gap: 8,
   },
@@ -451,5 +676,48 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
+  },
+  flexInput: {
+    flex: 1,
+    minWidth: 0,
+  },
+  labelsContainer: {
+    flex: 1,
+    minHeight: 0,
+    maxHeight: 420,
+    padding: 16,
+    gap: 10,
+  },
+  addLabelRow: {
+    flexDirection: "row",
+    gap: 8,
+    alignItems: "center",
+  },
+  addLabelButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  labelsScroll: {
+    flex: 1,
+  },
+  labelsList: {
+    gap: 6,
+  },
+  doneButton: {
+    justifyContent: "center",
+  },
+  warningBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  disabled: {
+    opacity: 0.45,
   },
 });

@@ -14,8 +14,14 @@ import {
 } from "../shared/aggregate";
 import type { WorkspaceSortMode } from "../shared/settings";
 import { resolveCollectionColor } from "./colors";
-import { ProjectBranch, TopLevelGroup } from "./project-branch";
+import {
+  ProjectBranch,
+  TopLevelGroup,
+  type ProjectContextMenuTarget,
+} from "./project-branch";
 import { GroupStatusDot } from "./status-dot";
+import { webContextMenuProps, type ContextMenuPosition } from "./web";
+import type { WorkspaceMenuSnapshot } from "./workspace-row";
 
 export function CollectionSection({
   collection,
@@ -37,7 +43,9 @@ export function CollectionSection({
   onCreateInCollection,
   onCreateFromPlacements,
   onEditCollection,
-  onOpenWorkspaceActions,
+  onOpenCollectionContextMenu,
+  onOpenProjectContextMenu,
+  onOpenWorkspaceContextMenu,
 }: {
   collection: LogicalCollection;
   projectRefsByKey: ReadonlyMap<string, ProjectRef>;
@@ -58,7 +66,19 @@ export function CollectionSection({
   onCreateInCollection(collection: LogicalCollection): void;
   onCreateFromPlacements(placements: readonly HostProjectRecord[], label: string): void;
   onEditCollection(collection: LogicalCollection): void;
-  onOpenWorkspaceActions(ref: WorkspaceRef, snapshot: { title: string; pinned: boolean }): void;
+  onOpenCollectionContextMenu(
+    collection: LogicalCollection,
+    anchor: ContextMenuPosition | null,
+  ): void;
+  onOpenProjectContextMenu(
+    target: ProjectContextMenuTarget,
+    anchor: ContextMenuPosition | null,
+  ): void;
+  onOpenWorkspaceContextMenu(
+    ref: WorkspaceRef,
+    snapshot: WorkspaceMenuSnapshot,
+    anchor: ContextMenuPosition | null,
+  ): void;
 }) {
   const allProjectKeys = useMemo(() => {
     const set = new Set<string>();
@@ -99,6 +119,16 @@ export function CollectionSection({
     () => onEditCollection(collection),
     [collection, onEditCollection],
   );
+  const handleLongPress = useCallback(() => {
+    onOpenCollectionContextMenu(collection, null);
+  }, [collection, onOpenCollectionContextMenu]);
+  const contextMenuProps = useMemo(
+    () =>
+      webContextMenuProps((pos) => {
+        onOpenCollectionContextMenu(collection, pos);
+      }),
+    [collection, onOpenCollectionContextMenu],
+  );
 
   const headerStyle = useMemo(
     () => [
@@ -136,11 +166,12 @@ export function CollectionSection({
 
   return (
     <View style={styles.container}>
-      <View style={headerStyle}>
+      <View style={headerStyle} {...contextMenuProps}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} collection ${collection.displayName}`}
           onPress={handleToggle}
+          onLongPress={handleLongPress}
           style={styles.headerPressable}
         >
           <Icon
@@ -199,7 +230,8 @@ export function CollectionSection({
             searchQuery={subQuery}
             onToggleCollapse={onToggleTopLevel}
             onCreate={onCreateFromPlacements}
-            onOpenWorkspaceActions={onOpenWorkspaceActions}
+            onOpenProjectContextMenu={onOpenProjectContextMenu}
+            onOpenWorkspaceContextMenu={onOpenWorkspaceContextMenu}
           />
           {collection.subProjects.map((sub) => (
             <ProjectBranch
@@ -217,7 +249,8 @@ export function CollectionSection({
               searchQuery={subQuery}
               onToggleCollapse={onToggleSubProject}
               onCreate={onCreateFromPlacements}
-              onOpenWorkspaceActions={onOpenWorkspaceActions}
+              onOpenProjectContextMenu={onOpenProjectContextMenu}
+              onOpenWorkspaceContextMenu={onOpenWorkspaceContextMenu}
             />
           ))}
         </View>

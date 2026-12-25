@@ -15,7 +15,14 @@ import {
 } from "../shared/aggregate";
 import type { WorkspaceSortMode } from "../shared/settings";
 import { GroupStatusDot } from "./status-dot";
-import { WorkspaceRow } from "./workspace-row";
+import { webContextMenuProps, type ContextMenuPosition } from "./web";
+import { WorkspaceRow, type WorkspaceMenuSnapshot } from "./workspace-row";
+
+export interface ProjectContextMenuTarget {
+  label: string;
+  placements: readonly HostProjectRecord[];
+  isStandalone: boolean;
+}
 
 function useSortedProjectWorkspaces(input: {
   placementKeys: ReadonlySet<string>;
@@ -98,7 +105,8 @@ export function TopLevelGroup({
   searchQuery,
   onToggleCollapse,
   onCreate,
-  onOpenWorkspaceActions,
+  onOpenProjectContextMenu,
+  onOpenWorkspaceContextMenu,
 }: {
   collectionId: string;
   placements: readonly HostProjectRecord[];
@@ -113,7 +121,15 @@ export function TopLevelGroup({
   searchQuery: string;
   onToggleCollapse(collectionId: string): void;
   onCreate(placements: readonly HostProjectRecord[], label: string): void;
-  onOpenWorkspaceActions(ref: WorkspaceRef, snapshot: { title: string; pinned: boolean }): void;
+  onOpenProjectContextMenu(
+    target: ProjectContextMenuTarget,
+    anchor: ContextMenuPosition | null,
+  ): void;
+  onOpenWorkspaceContextMenu(
+    ref: WorkspaceRef,
+    snapshot: WorkspaceMenuSnapshot,
+    anchor: ContextMenuPosition | null,
+  ): void;
 }) {
   const placementKeys = useMemo(() => {
     const set = new Set<string>();
@@ -128,8 +144,21 @@ export function TopLevelGroup({
     searchQuery,
   });
 
-  const handleToggle = useCallback(() => onToggleCollapse(collectionId), [collectionId, onToggleCollapse]);
+  const handleToggle = useCallback(
+    () => onToggleCollapse(collectionId),
+    [collectionId, onToggleCollapse],
+  );
   const handleCreate = useCallback(() => onCreate(placements, "Top-level"), [onCreate, placements]);
+  const handleLongPress = useCallback(() => {
+    onOpenProjectContextMenu({ label: "Top-level", placements, isStandalone: false }, null);
+  }, [onOpenProjectContextMenu, placements]);
+  const contextMenuProps = useMemo(
+    () =>
+      webContextMenuProps((pos) => {
+        onOpenProjectContextMenu({ label: "Top-level", placements, isStandalone: false }, pos);
+      }),
+    [onOpenProjectContextMenu, placements],
+  );
 
   const headerStyle = useMemo(
     () => [
@@ -165,11 +194,12 @@ export function TopLevelGroup({
 
   return (
     <View>
-      <View style={headerStyle}>
+      <View style={headerStyle} {...contextMenuProps}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} top-level sessions`}
           onPress={handleToggle}
+          onLongPress={handleLongPress}
           style={styles.headerPressable}
         >
           <Icon
@@ -209,7 +239,7 @@ export function TopLevelGroup({
               indent={34}
               hostLabel={hostsById.get(wsRef.hostId)?.label ?? wsRef.hostId}
               showHostBadge={showHostBadge}
-              onOpenActions={onOpenWorkspaceActions}
+              onOpenContextMenu={onOpenWorkspaceContextMenu}
             />
           ))
         : null}
@@ -243,7 +273,8 @@ export function ProjectBranch({
   searchQuery,
   onToggleCollapse,
   onCreate,
-  onOpenWorkspaceActions,
+  onOpenProjectContextMenu,
+  onOpenWorkspaceContextMenu,
 }: {
   project: LogicalSubProject;
   projectRefsByKey: ReadonlyMap<string, ProjectRef>;
@@ -258,7 +289,15 @@ export function ProjectBranch({
   searchQuery: string;
   onToggleCollapse(projectId: string): void;
   onCreate(placements: readonly HostProjectRecord[], label: string): void;
-  onOpenWorkspaceActions(ref: WorkspaceRef, snapshot: { title: string; pinned: boolean }): void;
+  onOpenProjectContextMenu(
+    target: ProjectContextMenuTarget,
+    anchor: ContextMenuPosition | null,
+  ): void;
+  onOpenWorkspaceContextMenu(
+    ref: WorkspaceRef,
+    snapshot: WorkspaceMenuSnapshot,
+    anchor: ContextMenuPosition | null,
+  ): void;
 }) {
   const placementKeys = useMemo(() => {
     const set = new Set<string>();
@@ -295,6 +334,30 @@ export function ProjectBranch({
   const handleCreate = useCallback(
     () => onCreate(project.placements, project.displayName),
     [onCreate, project.displayName, project.placements],
+  );
+  const handleLongPress = useCallback(() => {
+    onOpenProjectContextMenu(
+      {
+        label: project.displayName,
+        placements: project.placements,
+        isStandalone: indentLevel === "standalone",
+      },
+      null,
+    );
+  }, [indentLevel, onOpenProjectContextMenu, project.displayName, project.placements]);
+  const contextMenuProps = useMemo(
+    () =>
+      webContextMenuProps((pos) => {
+        onOpenProjectContextMenu(
+          {
+            label: project.displayName,
+            placements: project.placements,
+            isStandalone: indentLevel === "standalone",
+          },
+          pos,
+        );
+      }),
+    [indentLevel, onOpenProjectContextMenu, project.displayName, project.placements],
   );
 
   const leftPad = indentLevel === "sub" ? 18 : 10;
@@ -335,11 +398,12 @@ export function ProjectBranch({
 
   return (
     <View>
-      <View style={headerStyle}>
+      <View style={headerStyle} {...contextMenuProps}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} project ${project.displayName}`}
           onPress={handleToggle}
+          onLongPress={handleLongPress}
           style={styles.headerPressable}
         >
           <Icon
@@ -383,7 +447,7 @@ export function ProjectBranch({
               indent={rowIndent}
               hostLabel={hostsById.get(wsRef.hostId)?.label ?? wsRef.hostId}
               showHostBadge={showHostBadge}
-              onOpenActions={onOpenWorkspaceActions}
+              onOpenContextMenu={onOpenWorkspaceContextMenu}
             />
           ))
         : null}

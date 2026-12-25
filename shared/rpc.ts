@@ -20,3 +20,13 @@ export const scanSubReposRpc = defineRpc({
     subRepos: z.array(ScannedSubRepoSchema),
   }),
 });
+
+export const openInFileManagerRpc = defineRpc({
+  name: "umbrella.open_in_file_manager",
+  input: z.object({
+    path: z.string().min(1),
+  }),
+  output: z.object({
+    ok: z.literal(true),
+  }),
+});

@@ -1,14 +1,25 @@
-import type { PluginClientContext } from "@getpaseo/plugin/client";
+import type { PluginClientContext, PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { CollectionsSettingsScreen } from "./client/settings-screen";
 import { CollectionsSidebarView } from "./client/sidebar-view";
 
 export default function contribute(client: PluginClientContext) {
+  function SidebarView(props: PluginSidebarViewProps) {
+    return (
+      <CollectionsSidebarView
+        {...props}
+        onSwitchDefaultSidebar={() => {
+          void client.sidebarView.selectDefault();
+        }}
+      />
+    );
+  }
+
   const cleanups = [
     client.addSidebarView({
       id: "collections",
       title: "Project Collections",
       description: "Umbrella multi-repo collections with cross-host Git fingerprint aggregation",
-      Component: CollectionsSidebarView,
+      Component: SidebarView,
     }),
     client.addSettingsScreen({
       id: "collections",

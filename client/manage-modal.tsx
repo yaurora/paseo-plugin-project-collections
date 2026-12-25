@@ -26,6 +26,8 @@ export interface ManageModalState {
   mode: "create" | "edit";
   /** Pre-populated when editing an explicit or auto-clustered collection. */
   collection?: LogicalCollection;
+  /** Pre-populated when adding a standalone project into a new collection override. */
+  initialExtraProject?: HostProjectRecord;
 }
 
 function makeCollectionId(): string {
@@ -103,7 +105,19 @@ export function ManageCollectionModal({
         excludedProjectKeys: [...existingConfig.excludedProjectKeys],
       });
     } else {
-      setDraft(draftFromCollection(state.collection));
+      const base = draftFromCollection(state.collection);
+      if (state.mode === "create" && state.initialExtraProject) {
+        const remote = extractRemoteKey(state.initialExtraProject.projectKey);
+        const key =
+          remote ??
+          projectBindingKey(
+            state.initialExtraProject.hostId,
+            state.initialExtraProject.projectId,
+          );
+        base.extraProjectKeys = [key];
+        base.childRemoteKeys = remote ? [remote] : [];
+      }
+      setDraft(base);
     }
     setConfirmDelete(false);
     setScanned(null);
