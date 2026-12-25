@@ -16,7 +16,7 @@ Select the view under Settings, Sidebar, Sidebar view, Project Collections, or t
 
 - Host settings (`collections`) are stored under the daemon's plugin settings directory and sync across clients connected to that host. They hold explicit collection overrides, icons, colors, display order, excluded auto-detected roots, workspace sort order, and visibility toggles.
 - Device settings (`view-state`) are stored locally on each device and hold the active filter chip and collapsed state for collections, top-level groups, sub-projects, and sections.
-- The `umbrella.scanSubRepos` RPC runs on the daemon host and performs a read-only one-level scan of a chosen directory to detect `.git` entries and read `origin` remote URLs.
+- The `umbrella.scan_sub_repos` RPC runs on the daemon host and performs a read-only one-level scan of a chosen directory to detect `.git` entries and read `origin` remote URLs.
 - No data is sent to external services.
 
 ## Known limits

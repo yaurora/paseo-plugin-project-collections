@@ -11,7 +11,7 @@ export const ScannedSubRepoSchema = z.object({
 export type ScannedSubRepo = z.infer<typeof ScannedSubRepoSchema>;
 
 export const scanSubReposRpc = defineRpc({
-  name: "umbrella.scanSubRepos",
+  name: "umbrella.scan_sub_repos",
   input: z.object({
     rootPath: z.string().min(1),
   }),

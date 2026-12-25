@@ -16,7 +16,7 @@ Remote hosts do not need this plugin installed to participate in cross-host aggr
 ## Architecture
 
 - `shared/settings.ts`: Dual-scope settings schemas (`collections` on host, `view-state` on device).
-- `shared/rpc.ts`: Zod RPC contract for `umbrella.scanSubRepos`.
+- `shared/rpc.ts`: Zod RPC contract for `umbrella.scan_sub_repos`.
 - `shared/aggregate.ts`: Pure path-containment, cross-host fingerprint clustering, and status aggregation engine.
 - `server/scan.ts` & `index.server.ts`: Registers host settings and handles read-only 1-level Git subdirectory scanning.
 - `client/` & `index.client.tsx`: Cross-platform React Native sidebar view, settings screen, creation/management/workspace-action modals, and Command Center/keyboard shortcut integration (`Mod+Shift+G`).
