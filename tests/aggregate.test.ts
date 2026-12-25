@@ -1,0 +1,271 @@
+import { describe, expect, it } from "vitest";
+import {
+  aggregateIndicator,
+  buildProjectCollections,
+  isStrictParentPath,
+  normalizePathForContainment,
+  projectBindingKey,
+  type HostProjectRecord,
+} from "../shared/aggregate";
+import { DEFAULT_COLLECTIONS_CONFIG, type CollectionsConfigValues } from "../shared/settings";
+
+function makeProject(overrides: Partial<HostProjectRecord> & { hostId: string; projectId: string; rootPath: string }): HostProjectRecord {
+  const parts = overrides.rootPath.split(/[\\/]/).filter(Boolean);
+  return {
+    hostLabel: overrides.hostId,
+    displayName: parts[parts.length - 1] ?? overrides.projectId,
+    kind: "git",
+    projectKey: null,
+    isHostOnline: true,
+    ...overrides,
+  };
+}
+
+describe("path containment helpers", () => {
+  it("normalizes POSIX and Windows paths safely", () => {
+    expect(normalizePathForContainment("/Users/yang/repos/suite///")).toBe("/Users/yang/repos/suite");
+    expect(normalizePathForContainment("C:\\work\\suite\\")).toBe("c:/work/suite");
+    expect(normalizePathForContainment("/")).toBe("/");
+  });
+
+  it("enforces strict path-boundary containment", () => {
+    expect(isStrictParentPath("/a/suite", "/a/suite/web")).toBe(true);
+    expect(isStrictParentPath("/a/suite/", "/a/suite/api/sub")).toBe(true);
+    expect(isStrictParentPath("/a/suite", "/a/suite")).toBe(false);
+    expect(isStrictParentPath("/a/suite", "/a/suite-v2/web")).toBe(false);
+    expect(isStrictParentPath("C:\\work\\suite", "c:/work/suite/api")).toBe(true);
+    expect(isStrictParentPath("C:\\work\\suite", "c:/work/suite2/api")).toBe(false);
+  });
+});
+
+describe("aggregateIndicator", () => {
+  it("uses exact urgency priority", () => {
+    expect(aggregateIndicator(["done", "attention"])).toBe("attention");
+    expect(aggregateIndicator(["done", "waiting", "attention"])).toBe("waiting");
+    expect(aggregateIndicator(["waiting", "running"])).toBe("running");
+    expect(aggregateIndicator(["running", "failed"])).toBe("failed");
+    expect(aggregateIndicator(["failed", "needs_input"])).toBe("needs_input");
+    expect(aggregateIndicator([])).toBeNull();
+  });
+});
+
+describe("buildProjectCollections", () => {
+  it("picks deepest strict ancestor on the same host", () => {
+    const tree = buildProjectCollections({
+      config: DEFAULT_COLLECTIONS_CONFIG,
+      projects: [
+        makeProject({ hostId: "mac", projectId: "p_root", rootPath: "/repos", kind: "non_git" }),
+        makeProject({ hostId: "mac", projectId: "p_suite", rootPath: "/repos/suite", kind: "non_git" }),
+        makeProject({
+          hostId: "mac",
+          projectId: "p_web",
+          rootPath: "/repos/suite/web",
+          projectKey: "remote:github.com/acme/web",
+        }),
+        makeProject({
+          hostId: "mac",
+          projectId: "p_sibling",
+          rootPath: "/repos/suite-v2/app",
+          projectKey: "remote:github.com/acme/app",
+        }),
+      ],
+    });
+
+    expect(tree.collections).toHaveLength(2);
+    const suite = tree.collections.find((c) => c.displayName === "suite");
+    expect(suite).toBeDefined();
+    expect(suite?.subProjects.map((s) => s.displayName)).toEqual(["web"]);
+    const repos = tree.collections.find((c) => c.displayName === "repos");
+    expect(repos?.subProjects.map((s) => s.displayName)).toEqual(["app"]);
+  });
+
+  it("clusters differently named umbrella dirs across machines by child remote fingerprint overlap", () => {
+    const tree = buildProjectCollections({
+      config: DEFAULT_COLLECTIONS_CONFIG,
+      projects: [
+        makeProject({ hostId: "mac", projectId: "m_root", rootPath: "/Users/yang/repos/suite", kind: "non_git" }),
+        makeProject({
+          hostId: "mac",
+          projectId: "m_web",
+          rootPath: "/Users/yang/repos/suite/web",
+          projectKey: "remote:github.com/acme/web",
+        }),
+        makeProject({
+          hostId: "mac",
+          projectId: "m_api",
+          rootPath: "/Users/yang/repos/suite/api",
+          projectKey: "remote:github.com/acme/api",
+        }),
+        makeProject({
+          hostId: "linux",
+          projectId: "l_root",
+          rootPath: "/srv/work/platform-prod",
+          kind: "non_git",
+        }),
+        makeProject({
+          hostId: "linux",
+          projectId: "l_web",
+          rootPath: "/srv/work/platform-prod/web",
+          projectKey: "remote:github.com/acme/web",
+        }),
+        makeProject({
+          hostId: "linux",
+          projectId: "l_api",
+          rootPath: "/srv/work/platform-prod/api",
+          projectKey: "remote:github.com/acme/api",
+        }),
+        makeProject({
+          hostId: "linux",
+          projectId: "l_cli",
+          rootPath: "/srv/work/platform-prod/cli",
+          projectKey: "remote:github.com/acme/cli",
+        }),
+      ],
+    });
+
+    expect(tree.collections).toHaveLength(1);
+    const col = tree.collections[0]!;
+    expect(col.topLevelPlacements.map((p) => p.hostId).sort()).toEqual(["linux", "mac"]);
+    expect(col.subProjects.map((s) => s.displayName)).toEqual(["api", "cli", "web"]);
+    const web = col.subProjects.find((s) => s.displayName === "web")!;
+    expect(web.placements.map((p) => p.hostId).sort()).toEqual(["linux", "mac"]);
+    expect(tree.standaloneProjects).toHaveLength(0);
+  });
+
+  it("does not merge umbrellas when overlap ratio is below 50%", () => {
+    const tree = buildProjectCollections({
+      config: DEFAULT_COLLECTIONS_CONFIG,
+      projects: [
+        makeProject({ hostId: "mac", projectId: "m_root", rootPath: "/mac/a", kind: "non_git" }),
+        makeProject({ hostId: "mac", projectId: "m1", rootPath: "/mac/a/r1", projectKey: "remote:github.com/acme/r1" }),
+        makeProject({ hostId: "mac", projectId: "m2", rootPath: "/mac/a/r2", projectKey: "remote:github.com/acme/r2" }),
+        makeProject({ hostId: "mac", projectId: "m3", rootPath: "/mac/a/r3", projectKey: "remote:github.com/acme/r3" }),
+        makeProject({ hostId: "linux", projectId: "l_root", rootPath: "/linux/b", kind: "non_git" }),
+        makeProject({ hostId: "linux", projectId: "l1", rootPath: "/linux/b/r1", projectKey: "remote:github.com/acme/r1" }),
+        makeProject({ hostId: "linux", projectId: "l4", rootPath: "/linux/b/r4", projectKey: "remote:github.com/acme/r4" }),
+        makeProject({ hostId: "linux", projectId: "l5", rootPath: "/linux/b/r5", projectKey: "remote:github.com/acme/r5" }),
+      ],
+    });
+
+    expect(tree.collections).toHaveLength(2);
+  });
+
+  it("attaches remote-only sub-repos without a top-level umbrella directory", () => {
+    const tree = buildProjectCollections({
+      config: DEFAULT_COLLECTIONS_CONFIG,
+      projects: [
+        makeProject({ hostId: "mac", projectId: "m_root", rootPath: "/mac/suite", kind: "non_git" }),
+        makeProject({
+          hostId: "mac",
+          projectId: "m_api",
+          rootPath: "/mac/suite/api",
+          projectKey: "remote:github.com/acme/api",
+        }),
+        makeProject({
+          hostId: "remote",
+          projectId: "r_api",
+          rootPath: "/home/dev/api",
+          projectKey: "remote:github.com/acme/api",
+        }),
+      ],
+    });
+
+    expect(tree.collections).toHaveLength(1);
+    const col = tree.collections[0]!;
+    expect(col.topLevelPlacements.map((p) => p.hostId)).toEqual(["mac"]);
+    expect(col.subProjects).toHaveLength(1);
+    expect(col.subProjects[0]!.placements.map((p) => p.hostId).sort()).toEqual(["mac", "remote"]);
+    expect(tree.standaloneProjects).toHaveLength(0);
+  });
+
+  it("keeps local-only non-remote sub-repos scoped to their host", () => {
+    const tree = buildProjectCollections({
+      config: DEFAULT_COLLECTIONS_CONFIG,
+      projects: [
+        makeProject({ hostId: "mac", projectId: "m_root", rootPath: "/mac/suite", kind: "non_git" }),
+        makeProject({
+          hostId: "mac",
+          projectId: "m_local",
+          rootPath: "/mac/suite/notes",
+          projectKey: "host:mac:/mac/suite/notes",
+        }),
+        makeProject({ hostId: "linux", projectId: "l_root", rootPath: "/linux/suite", kind: "non_git" }),
+        makeProject({
+          hostId: "linux",
+          projectId: "l_local",
+          rootPath: "/linux/suite/notes",
+          projectKey: "host:linux:/linux/suite/notes",
+        }),
+      ],
+    });
+
+    expect(tree.collections).toHaveLength(2);
+  });
+
+  it("respects explicit collection overrides, exclusions, and excludedAutoRootKeys", () => {
+    const config: CollectionsConfigValues = {
+      ...DEFAULT_COLLECTIONS_CONFIG,
+      collections: [
+        {
+          id: "col_custom",
+          name: "Custom Suite",
+          icon: "Rocket",
+          color: "emerald",
+          rootBindings: [{ hostId: "mac", projectId: "m_root" }],
+          childRemoteKeys: [],
+          extraProjectKeys: ["remote:github.com/acme/shared"],
+          excludedProjectKeys: ["remote:github.com/acme/ignored"],
+        },
+      ],
+      excludedAutoRootKeys: [projectBindingKey("mac", "m_unwanted_root")],
+    };
+
+    const tree = buildProjectCollections({
+      config,
+      projects: [
+        makeProject({ hostId: "mac", projectId: "m_root", rootPath: "/mac/suite", kind: "non_git" }),
+        makeProject({
+          hostId: "mac",
+          projectId: "m_api",
+          rootPath: "/mac/suite/api",
+          projectKey: "remote:github.com/acme/api",
+        }),
+        makeProject({
+          hostId: "mac",
+          projectId: "m_ignored",
+          rootPath: "/mac/suite/ignored",
+          projectKey: "remote:github.com/acme/ignored",
+        }),
+        makeProject({
+          hostId: "mac",
+          projectId: "m_shared",
+          rootPath: "/other/shared",
+          projectKey: "remote:github.com/acme/shared",
+        }),
+        makeProject({
+          hostId: "mac",
+          projectId: "m_unwanted_root",
+          rootPath: "/unwanted",
+          kind: "non_git",
+        }),
+        makeProject({
+          hostId: "mac",
+          projectId: "m_unwanted_child",
+          rootPath: "/unwanted/demo",
+          projectKey: "remote:github.com/acme/demo",
+        }),
+      ],
+    });
+
+    expect(tree.collections).toHaveLength(1);
+    const col = tree.collections[0]!;
+    expect(col.displayName).toBe("Custom Suite");
+    expect(col.icon).toBe("Rocket");
+    expect(col.subProjects.map((s) => s.displayName)).toEqual(["api", "shared"]);
+    expect(tree.standaloneProjects.map((p) => p.displayName).sort()).toEqual([
+      "demo",
+      "ignored",
+      "unwanted",
+    ]);
+  });
+});

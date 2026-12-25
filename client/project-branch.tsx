@@ -1,0 +1,416 @@
+import { useCallback, useMemo } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  useWorkspaces,
+  type PluginHostSummary,
+  type PluginSidebarViewProps,
+  type ProjectRef,
+  type WorkspaceRef,
+} from "@getpaseo/plugin/client";
+import { Icon, ProjectIcon } from "@getpaseo/plugin/client/ui";
+import {
+  projectBindingKey,
+  type HostProjectRecord,
+  type LogicalSubProject,
+} from "../shared/aggregate";
+import type { WorkspaceSortMode } from "../shared/settings";
+import { GroupStatusDot } from "./status-dot";
+import { WorkspaceRow } from "./workspace-row";
+
+function useSortedProjectWorkspaces(input: {
+  placementKeys: ReadonlySet<string>;
+  workspaceSort: WorkspaceSortMode;
+  showBackground: boolean;
+  searchQuery: string;
+}): readonly WorkspaceRef[] {
+  const { placementKeys, workspaceSort, showBackground, searchQuery } = input;
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  return useWorkspaces({
+    where: (item) => {
+      if (!item.project) return false;
+      if (item.pinnedAt) return false;
+      if (!showBackground && item.background) return false;
+      if (!placementKeys.has(item.project.key)) return false;
+      if (!normalizedQuery) return true;
+      const haystack = [
+        item.title ?? "",
+        item.name,
+        item.branch ?? "",
+        item.projectDisplayName ?? "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(normalizedQuery);
+    },
+    orderBy: (a, b) => {
+      if (workspaceSort === "name") {
+        const left = a.title ?? a.name;
+        const right = b.title ?? b.name;
+        return left.localeCompare(right, undefined, { sensitivity: "base" });
+      }
+      const leftTime =
+        workspaceSort === "lastPrompt"
+          ? (a.lastPromptAt ?? a.createdAt ?? "")
+          : (a.createdAt ?? "");
+      const rightTime =
+        workspaceSort === "lastPrompt"
+          ? (b.lastPromptAt ?? b.createdAt ?? "")
+          : (b.createdAt ?? "");
+      if (leftTime === rightTime) {
+        return (a.title ?? a.name).localeCompare(b.title ?? b.name, undefined, {
+          sensitivity: "base",
+        });
+      }
+      return rightTime.localeCompare(leftTime);
+    },
+  });
+}
+
+function resolvePrimaryRef(
+  placements: readonly HostProjectRecord[],
+  projectRefsByKey: ReadonlyMap<string, ProjectRef>,
+): ProjectRef | null {
+  for (const placement of placements) {
+    if (placement.isHostOnline) {
+      const ref = projectRefsByKey.get(projectBindingKey(placement.hostId, placement.projectId));
+      if (ref) return ref;
+    }
+  }
+  for (const placement of placements) {
+    const ref = projectRefsByKey.get(projectBindingKey(placement.hostId, placement.projectId));
+    if (ref) return ref;
+  }
+  return null;
+}
+
+export function TopLevelGroup({
+  collectionId,
+  placements,
+  projectRefsByKey,
+  hostsById,
+  view,
+  collapsed,
+  workspaceSort,
+  showBackground,
+  showEmptyTopLevel,
+  showHostBadge,
+  searchQuery,
+  onToggleCollapse,
+  onCreate,
+  onOpenWorkspaceActions,
+}: {
+  collectionId: string;
+  placements: readonly HostProjectRecord[];
+  projectRefsByKey: ReadonlyMap<string, ProjectRef>;
+  hostsById: ReadonlyMap<string, PluginHostSummary>;
+  view: PluginSidebarViewProps;
+  collapsed: boolean;
+  workspaceSort: WorkspaceSortMode;
+  showBackground: boolean;
+  showEmptyTopLevel: boolean;
+  showHostBadge: boolean;
+  searchQuery: string;
+  onToggleCollapse(collectionId: string): void;
+  onCreate(placements: readonly HostProjectRecord[], label: string): void;
+  onOpenWorkspaceActions(ref: WorkspaceRef, snapshot: { title: string; pinned: boolean }): void;
+}) {
+  const placementKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of placements) set.add(projectBindingKey(p.hostId, p.projectId));
+    return set;
+  }, [placements]);
+
+  const workspaces = useSortedProjectWorkspaces({
+    placementKeys,
+    workspaceSort,
+    showBackground,
+    searchQuery,
+  });
+
+  const handleToggle = useCallback(() => onToggleCollapse(collectionId), [collectionId, onToggleCollapse]);
+  const handleCreate = useCallback(() => onCreate(placements, "Top-level"), [onCreate, placements]);
+
+  const headerStyle = useMemo(
+    () => [
+      styles.headerRow,
+      {
+        minHeight: view.layout.compact ? 34 : 26,
+        paddingLeft: 18,
+      },
+    ],
+    [view.layout.compact],
+  );
+  const labelStyle = useMemo(
+    () => ({
+      color: view.theme.colors.foregroundMuted,
+      fontSize: view.theme.fontSize?.sm ?? 12,
+      lineHeight: 16,
+      flexShrink: 1,
+    }),
+    [view.theme.colors.foregroundMuted, view.theme.fontSize?.sm],
+  );
+  const countStyle = useMemo(
+    () => ({
+      color: view.theme.colors.foregroundMuted,
+      fontSize: (view.theme.fontSize?.sm ?? 12) - 1,
+    }),
+    [view.theme.colors.foregroundMuted, view.theme.fontSize?.sm],
+  );
+
+  if (placements.length === 0) return null;
+  if (workspaces.length === 0 && (!showEmptyTopLevel || searchQuery.trim().length > 0)) {
+    return null;
+  }
+
+  return (
+    <View>
+      <View style={headerStyle}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} top-level sessions`}
+          onPress={handleToggle}
+          style={styles.headerPressable}
+        >
+          <Icon
+            name={collapsed ? "ChevronRight" : "ChevronDown"}
+            size={12}
+            color={view.theme.colors.foregroundMuted}
+          />
+          <Icon name="Layers" size={13} color={view.theme.colors.foregroundMuted} />
+          <Text numberOfLines={1} style={labelStyle}>
+            Top-level
+          </Text>
+          {workspaces.length > 0 ? <Text style={countStyle}>{workspaces.length}</Text> : null}
+          {collapsed ? (
+            <GroupStatusDot
+              projectKeys={placementKeys}
+              showBackground={showBackground}
+              theme={view.theme}
+            />
+          ) : null}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="New top-level workspace"
+          onPress={handleCreate}
+          hitSlop={6}
+          style={styles.iconButton}
+        >
+          <Icon name="Plus" size={13} color={view.theme.colors.foregroundMuted} />
+        </Pressable>
+      </View>
+      {!collapsed
+        ? workspaces.map((wsRef) => (
+            <WorkspaceRow
+              key={wsRef.key}
+              reference={wsRef}
+              view={view}
+              indent={34}
+              hostLabel={hostsById.get(wsRef.hostId)?.label ?? wsRef.hostId}
+              showHostBadge={showHostBadge}
+              onOpenActions={onOpenWorkspaceActions}
+            />
+          ))
+        : null}
+      {!collapsed && workspaces.length === 0 && showEmptyTopLevel ? (
+        <Text
+          style={{
+            color: view.theme.colors.foregroundMuted,
+            fontSize: (view.theme.fontSize?.sm ?? 12) - 1,
+            paddingLeft: 36,
+            paddingVertical: 3,
+          }}
+        >
+          No top-level workspaces
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+export function ProjectBranch({
+  project,
+  projectRefsByKey,
+  hostsById,
+  view,
+  collapsed,
+  indentLevel,
+  workspaceSort,
+  showBackground,
+  showEmptyProjects,
+  showHostBadge,
+  searchQuery,
+  onToggleCollapse,
+  onCreate,
+  onOpenWorkspaceActions,
+}: {
+  project: LogicalSubProject;
+  projectRefsByKey: ReadonlyMap<string, ProjectRef>;
+  hostsById: ReadonlyMap<string, PluginHostSummary>;
+  view: PluginSidebarViewProps;
+  collapsed: boolean;
+  indentLevel: "sub" | "standalone";
+  workspaceSort: WorkspaceSortMode;
+  showBackground: boolean;
+  showEmptyProjects: boolean;
+  showHostBadge: boolean;
+  searchQuery: string;
+  onToggleCollapse(projectId: string): void;
+  onCreate(placements: readonly HostProjectRecord[], label: string): void;
+  onOpenWorkspaceActions(ref: WorkspaceRef, snapshot: { title: string; pinned: boolean }): void;
+}) {
+  const placementKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of project.placements) set.add(projectBindingKey(p.hostId, p.projectId));
+    return set;
+  }, [project.placements]);
+
+  const workspaces = useSortedProjectWorkspaces({
+    placementKeys,
+    workspaceSort,
+    showBackground,
+    searchQuery,
+  });
+
+  const primaryRef = useMemo(
+    () => resolvePrimaryRef(project.placements, projectRefsByKey),
+    [project.placements, projectRefsByKey],
+  );
+
+  const uniqueHostCount = useMemo(
+    () => new Set(project.placements.map((p) => p.hostId)).size,
+    [project.placements],
+  );
+
+  const matchesNameQuery = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return q.length > 0 && project.displayName.toLowerCase().includes(q);
+  }, [project.displayName, searchQuery]);
+
+  const handleToggle = useCallback(
+    () => onToggleCollapse(project.id),
+    [onToggleCollapse, project.id],
+  );
+  const handleCreate = useCallback(
+    () => onCreate(project.placements, project.displayName),
+    [onCreate, project.displayName, project.placements],
+  );
+
+  const leftPad = indentLevel === "sub" ? 18 : 10;
+  const rowIndent = indentLevel === "sub" ? 34 : 26;
+
+  const headerStyle = useMemo(
+    () => [
+      styles.headerRow,
+      {
+        minHeight: view.layout.compact ? 34 : 26,
+        paddingLeft: leftPad,
+      },
+    ],
+    [leftPad, view.layout.compact],
+  );
+
+  const titleStyle = useMemo(
+    () => ({
+      color: view.theme.colors.foreground,
+      fontSize: view.theme.fontSize?.sm ?? 12,
+      lineHeight: 16,
+      flexShrink: 1,
+    }),
+    [view.theme.colors.foreground, view.theme.fontSize?.sm],
+  );
+
+  const metaStyle = useMemo(
+    () => ({
+      color: view.theme.colors.foregroundMuted,
+      fontSize: (view.theme.fontSize?.sm ?? 12) - 1,
+    }),
+    [view.theme.colors.foregroundMuted, view.theme.fontSize?.sm],
+  );
+
+  const hasQuery = searchQuery.trim().length > 0;
+  if (hasQuery && workspaces.length === 0 && !matchesNameQuery) return null;
+  if (!hasQuery && !showEmptyProjects && workspaces.length === 0) return null;
+
+  return (
+    <View>
+      <View style={headerStyle}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} project ${project.displayName}`}
+          onPress={handleToggle}
+          style={styles.headerPressable}
+        >
+          <Icon
+            name={collapsed ? "ChevronRight" : "ChevronDown"}
+            size={12}
+            color={view.theme.colors.foregroundMuted}
+          />
+          {primaryRef ? (
+            <ProjectIcon project={primaryRef} size={14} displayName={project.displayName} />
+          ) : (
+            <Icon name="Folder" size={14} color={view.theme.colors.foregroundMuted} />
+          )}
+          <Text numberOfLines={1} style={titleStyle}>
+            {project.displayName}
+          </Text>
+          {uniqueHostCount > 1 ? <Text style={metaStyle}>· {uniqueHostCount}h</Text> : null}
+          {collapsed ? (
+            <GroupStatusDot
+              projectKeys={placementKeys}
+              showBackground={showBackground}
+              theme={view.theme}
+            />
+          ) : null}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`New workspace in ${project.displayName}`}
+          onPress={handleCreate}
+          hitSlop={6}
+          style={styles.iconButton}
+        >
+          <Icon name="Plus" size={13} color={view.theme.colors.foregroundMuted} />
+        </Pressable>
+      </View>
+      {!collapsed
+        ? workspaces.map((wsRef) => (
+            <WorkspaceRow
+              key={wsRef.key}
+              reference={wsRef}
+              view={view}
+              indent={rowIndent}
+              hostLabel={hostsById.get(wsRef.hostId)?.label ?? wsRef.hostId}
+              showHostBadge={showHostBadge}
+              onOpenActions={onOpenWorkspaceActions}
+            />
+          ))
+        : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingRight: 8,
+    paddingVertical: 2,
+    gap: 4,
+  },
+  headerPressable: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 2,
+  },
+  iconButton: {
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});

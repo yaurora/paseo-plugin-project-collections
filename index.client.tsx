@@ -1,0 +1,54 @@
+import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { CollectionsSettingsScreen } from "./client/settings-screen";
+import { CollectionsSidebarView } from "./client/sidebar-view";
+
+export default function contribute(client: PluginClientContext) {
+  const cleanups = [
+    client.addSidebarView({
+      id: "collections",
+      title: "Project Collections",
+      description: "Umbrella multi-repo collections with cross-host Git fingerprint aggregation",
+      Component: CollectionsSidebarView,
+    }),
+    client.addSettingsScreen({
+      id: "collections",
+      title: "Project Collections",
+      icon: "FolderKanban",
+      Component: CollectionsSettingsScreen,
+    }),
+    client.addAction({
+      id: "toggle-sidebar",
+      title: "Toggle Project Collections sidebar",
+      icon: "FolderKanban",
+      context: "global",
+      async run() {
+        await client.sidebarView.toggle("collections");
+      },
+    }),
+    client.addKeybinding({
+      action: "toggle-sidebar",
+      combo: "Mod+Shift+G",
+    }),
+    client.addCommandCenterItem({
+      id: "toggle-sidebar-cmd",
+      action: "toggle-sidebar",
+      keywords: ["collection", "umbrella", "project", "sidebar"],
+    }),
+    client.addCommandCenterItem({
+      id: "manage-collections-cmd",
+      title: "Manage Project Collections",
+      icon: "SlidersHorizontal",
+      context: "global",
+      keywords: ["collection", "project", "settings", "umbrella"],
+      onSelect({ openSettings }) {
+        openSettings("collections");
+      },
+    }),
+  ];
+
+  return () => {
+    for (const cleanup of cleanups) {
+      void cleanup();
+    }
+  };
+}

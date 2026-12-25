@@ -1,0 +1,8 @@
+{
+  "id": "project-collections",
+  "name": "Project Collections",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.22.2"
+  }
+}
