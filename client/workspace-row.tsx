@@ -79,6 +79,157 @@ function WorkspaceAgentTitleBridge({
   return firstRef ? <FirstAgentTitleReader reference={firstRef} onTitle={onTitle} /> : null;
 }
 
+function buildWorkspaceMetaParts(input: {
+  showProjectName: boolean;
+  projectDisplayName: string | null;
+  branch: string | null;
+  displayLabel: string;
+  isBareUntitled: boolean;
+  createdAt: string | null;
+  id: string;
+  indicator: string;
+  indicatorLabel: string | null;
+}): string[] {
+  const parts: string[] = [];
+  if (input.showProjectName && input.projectDisplayName) {
+    parts.push(input.projectDisplayName);
+  }
+  if (input.branch && input.branch !== input.displayLabel) {
+    parts.push(input.branch);
+  }
+  if (input.isBareUntitled) {
+    const fallbackTag = formatWorkspaceFallbackTag({
+      createdAt: input.createdAt,
+      id: input.id,
+    });
+    if (fallbackTag) parts.push(fallbackTag);
+  }
+  if (input.indicator !== "done" && input.indicatorLabel) {
+    parts.push(input.indicatorLabel);
+  }
+  return parts;
+}
+
+function WorkspaceSecondaryLine({
+  showHostBadge,
+  hostLabel,
+  metaParts,
+  badgeStyle,
+  metaStyle,
+}: {
+  showHostBadge: boolean;
+  hostLabel: string | null | undefined;
+  metaParts: readonly string[];
+  badgeStyle: object;
+  metaStyle: object;
+}) {
+  const showBadge = showHostBadge && Boolean(hostLabel);
+  if (!showBadge && metaParts.length === 0) return null;
+  return (
+    <View style={styles.secondaryLine}>
+      {showBadge ? (
+        <View style={badgeStyle}>
+          <Text numberOfLines={1} style={metaStyle}>
+            {hostLabel}
+          </Text>
+        </View>
+      ) : null}
+      {metaParts.length > 0 ? (
+        <Text numberOfLines={1} style={metaStyle}>
+          {metaParts.join(" · ")}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function resolveWorkspaceRowDisplay(input: {
+  workspace: {
+    title: string | null;
+    name: string;
+    projectDisplayName: string | null;
+    directory: string;
+    branch: string | null;
+  } | null;
+  referenceKey: string;
+  agentFallback: { key: string; title: string | null };
+  untitledLabel: string;
+}) {
+  const { workspace, referenceKey, agentFallback, untitledLabel } = input;
+  const baseDisplay = workspace
+    ? resolveWorkspaceDisplayLabel({
+        title: workspace.title,
+        name: workspace.name,
+        projectDisplayName: workspace.projectDisplayName,
+        directory: workspace.directory,
+        branch: workspace.branch,
+      })
+    : { label: "", isUntitledFallback: false };
+  const agentTitle =
+    baseDisplay.isUntitledFallback && agentFallback.key === referenceKey
+      ? agentFallback.title
+      : null;
+  const display = workspace
+    ? resolveWorkspaceDisplayLabel({
+        title: workspace.title,
+        name: workspace.name,
+        projectDisplayName: workspace.projectDisplayName,
+        directory: workspace.directory,
+        branch: workspace.branch,
+        agentTitle,
+      })
+    : { label: "", isUntitledFallback: false };
+  const isBareUntitled = display.isUntitledFallback && !workspace?.branch && !agentTitle;
+  return {
+    baseDisplay,
+    display,
+    isBareUntitled,
+    label: isBareUntitled ? untitledLabel : display.label,
+    isMutedTitle: display.isUntitledFallback && !agentTitle,
+  };
+}
+
+function buildWorkspaceRowStyles(input: {
+  theme: PluginSidebarViewProps["theme"];
+  compact: boolean;
+  indent: number;
+  isActive: boolean;
+  isMutedTitle: boolean;
+}) {
+  const { theme, compact, indent, isActive, isMutedTitle } = input;
+  const smFont = theme.fontSize?.sm ?? 12;
+  return {
+    containerStyle: [
+      styles.row,
+      {
+        minHeight: compact ? 38 : 28,
+        paddingLeft: indent,
+        paddingRight: 8,
+        backgroundColor: isActive ? theme.colors.surface2 : "transparent",
+      },
+    ],
+    titleStyle: {
+      color: isMutedTitle ? theme.colors.foregroundMuted : theme.colors.foreground,
+      fontSize: smFont,
+      lineHeight: 16,
+      flexShrink: 1,
+    },
+    metaStyle: {
+      color: theme.colors.foregroundMuted,
+      fontSize: smFont - 1,
+      lineHeight: 14,
+      flexShrink: 1,
+    },
+    badgeStyle: [
+      styles.badge,
+      {
+        backgroundColor: theme.colors.surface1,
+        borderColor: theme.colors.border,
+      },
+    ],
+  };
+}
+
 export function WorkspaceRow({
   reference,
   view,
@@ -123,147 +274,61 @@ export function WorkspaceRow({
     [reference, view.navigation],
   );
 
-  const baseDisplay = useMemo(
+  const { baseDisplay, display, isBareUntitled, label, isMutedTitle } = useMemo(
     () =>
-      workspace
-        ? resolveWorkspaceDisplayLabel({
-            title: workspace.title,
-            name: workspace.name,
-            projectDisplayName: workspace.projectDisplayName,
-            directory: workspace.directory,
-            branch: workspace.branch,
-          })
-        : { label: "", isUntitledFallback: false },
-    [workspace],
+      resolveWorkspaceRowDisplay({
+        workspace,
+        referenceKey: reference.key,
+        agentFallback,
+        untitledLabel: t("common.untitledSession"),
+      }),
+    [agentFallback, reference.key, t, workspace],
   );
-  const agentTitle =
-    baseDisplay.isUntitledFallback && agentFallback.key === reference.key
-      ? agentFallback.title
-      : null;
-  const display = useMemo(
-    () =>
-      workspace
-        ? resolveWorkspaceDisplayLabel({
-            title: workspace.title,
-            name: workspace.name,
-            projectDisplayName: workspace.projectDisplayName,
-            directory: workspace.directory,
-            branch: workspace.branch,
-            agentTitle,
-          })
-        : { label: "", isUntitledFallback: false },
-    [agentTitle, workspace],
-  );
-  const isBareUntitled = display.isUntitledFallback && !workspace?.branch && !agentTitle;
-  const label = isBareUntitled ? t("common.untitledSession") : display.label;
-  const isMutedTitle = display.isUntitledFallback && !agentTitle;
-  const rawTitle = workspace?.title?.trim() ?? "";
-  const isPinned = Boolean(workspace?.pinnedAt);
-  const directory = workspace?.directory ?? "";
-  const branch = workspace?.branch ?? null;
-  const labels = workspace?.labels;
-
   const buildSnapshot = useCallback(
     (): WorkspaceMenuSnapshot => ({
-      title: rawTitle || (display.isUntitledFallback ? "" : label),
-      pinned: isPinned,
-      directory,
-      branch,
-      labels: labels ?? [],
+      title: workspace?.title?.trim() || (display.isUntitledFallback ? "" : label),
+      pinned: Boolean(workspace?.pinnedAt),
+      directory: workspace?.directory ?? "",
+      branch: workspace?.branch ?? null,
+      labels: workspace?.labels ?? [],
     }),
-    [branch, directory, display.isUntitledFallback, isPinned, label, labels, rawTitle],
+    [display.isUntitledFallback, label, workspace],
   );
 
-  const handleLongPress = useCallback(() => {
-    onOpenContextMenu(reference, buildSnapshot(), null);
-  }, [buildSnapshot, onOpenContextMenu, reference]);
-
-  const handleButtonMenu = useCallback(() => {
-    onOpenContextMenu(reference, buildSnapshot(), null);
-  }, [buildSnapshot, onOpenContextMenu, reference]);
-
-  const contextMenuProps = useMemo(
-    () =>
-      webContextMenuProps((pos) => {
-        onOpenContextMenu(reference, buildSnapshot(), pos);
-      }),
+  const openMenu = useCallback(
+    (pos: ContextMenuPosition | null) => onOpenContextMenu(reference, buildSnapshot(), pos),
     [buildSnapshot, onOpenContextMenu, reference],
   );
-
-  const containerStyle = useMemo(
-    () => [
-      styles.row,
-      {
-        minHeight: view.layout.compact ? 38 : 28,
-        paddingLeft: indent,
-        paddingRight: 8,
-        backgroundColor: isActive ? view.theme.colors.surface2 : "transparent",
-      },
-    ],
-    [indent, isActive, view.layout.compact, view.theme.colors.surface2],
-  );
-
-  const titleStyle = useMemo(
-    () => ({
-      color: isMutedTitle
-        ? view.theme.colors.foregroundMuted
-        : view.theme.colors.foreground,
-      fontSize: view.theme.fontSize?.sm ?? 12,
-      lineHeight: 16,
-      flexShrink: 1,
-    }),
-    [
-      isMutedTitle,
-      view.theme.colors.foreground,
-      view.theme.colors.foregroundMuted,
-      view.theme.fontSize?.sm,
-    ],
-  );
-
-  const metaStyle = useMemo(
-    () => ({
-      color: view.theme.colors.foregroundMuted,
-      fontSize: (view.theme.fontSize?.sm ?? 12) - 1,
-      lineHeight: 14,
-      flexShrink: 1,
-    }),
-    [view.theme.colors.foregroundMuted, view.theme.fontSize?.sm],
-  );
-
-  const badgeStyle = useMemo(
-    () => [
-      styles.badge,
-      {
-        backgroundColor: view.theme.colors.surface1,
-        borderColor: view.theme.colors.border,
-      },
-    ],
-    [view.theme.colors.border, view.theme.colors.surface1],
+  const handleButtonMenu = useCallback(() => openMenu(null), [openMenu]);
+  const contextMenuProps = useMemo(() => webContextMenuProps(openMenu), [openMenu]);
+  const rowStyles = useMemo(
+    () =>
+      buildWorkspaceRowStyles({
+        theme: view.theme,
+        compact: view.layout.compact,
+        indent,
+        isActive,
+        isMutedTitle,
+      }),
+    [indent, isActive, isMutedTitle, view.layout.compact, view.theme],
   );
 
   if (!workspace) return null;
 
-  const metaParts: string[] = [];
-  if (showProjectName && workspace.projectDisplayName) {
-    metaParts.push(workspace.projectDisplayName);
-  }
-  if (workspace.branch && workspace.branch !== display.label) {
-    metaParts.push(workspace.branch);
-  }
-  if (isBareUntitled) {
-    const fallbackTag = formatWorkspaceFallbackTag({
-      createdAt: workspace.createdAt,
-      id: workspace.id,
-    });
-    if (fallbackTag) metaParts.push(fallbackTag);
-  }
-  if (workspace.indicator !== "done" && workspace.indicatorLabel) {
-    metaParts.push(workspace.indicatorLabel);
-  }
-  const hasSecondary = metaParts.length > 0 || (showHostBadge && Boolean(hostLabel));
+  const metaParts = buildWorkspaceMetaParts({
+    showProjectName,
+    projectDisplayName: workspace.projectDisplayName,
+    branch: workspace.branch,
+    displayLabel: display.label,
+    isBareUntitled,
+    createdAt: workspace.createdAt,
+    id: workspace.id,
+    indicator: workspace.indicator,
+    indicatorLabel: workspace.indicatorLabel,
+  });
 
   return (
-    <View style={containerStyle} {...contextMenuProps}>
+    <View style={rowStyles.containerStyle} {...contextMenuProps}>
       {baseDisplay.isUntitledFallback ? (
         <WorkspaceAgentTitleBridge workspaceKey={reference.key} onTitle={handleAgentTitle} />
       ) : null}
@@ -271,34 +336,25 @@ export function WorkspaceRow({
         accessibilityRole="button"
         accessibilityLabel={t("sidebar.openWorkspaceA11y", { name: label })}
         onPress={open}
-        onLongPress={handleLongPress}
+        onLongPress={handleButtonMenu}
         style={styles.mainPressable}
       >
         <View style={styles.primaryLine}>
           <StatusDot indicator={workspace.indicator} theme={view.theme} size={7} />
-          <Text numberOfLines={1} style={titleStyle}>
+          <Text numberOfLines={1} style={rowStyles.titleStyle}>
             {label}
           </Text>
-          {isPinned ? (
+          {workspace.pinnedAt ? (
             <Icon name="Pin" size={11} color={view.theme.colors.foregroundMuted} />
           ) : null}
         </View>
-        {hasSecondary ? (
-          <View style={styles.secondaryLine}>
-            {showHostBadge && hostLabel ? (
-              <View style={badgeStyle}>
-                <Text numberOfLines={1} style={metaStyle}>
-                  {hostLabel}
-                </Text>
-              </View>
-            ) : null}
-            {metaParts.length > 0 ? (
-              <Text numberOfLines={1} style={metaStyle}>
-                {metaParts.join(" · ")}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
+        <WorkspaceSecondaryLine
+          showHostBadge={showHostBadge}
+          hostLabel={hostLabel}
+          metaParts={metaParts}
+          badgeStyle={rowStyles.badgeStyle}
+          metaStyle={rowStyles.metaStyle}
+        />
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -318,29 +374,23 @@ export interface WorkspaceTarget {
   snapshot: WorkspaceMenuSnapshot;
 }
 
-export function WorkspaceRenameModal({
+function WorkspaceRenameModalBody({
   target,
   theme,
   onClose,
 }: {
-  target: WorkspaceTarget | null;
+  target: WorkspaceTarget;
   theme: PluginSidebarViewProps["theme"];
   onClose(): void;
 }) {
   const paseo = usePaseo();
   const toast = useToast();
   const { t } = useTranslation(messages);
-  const [draftTitle, setDraftTitle] = useState("");
+  const [draftTitle, setDraftTitle] = useState(target.snapshot.title);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (!target) return;
-    setDraftTitle(target.snapshot.title);
-    setBusy(false);
-  }, [target]);
-
   const submit = useCallback(async () => {
-    if (!target || busy) return;
+    if (busy) return;
     setBusy(true);
     try {
       const trimmed = draftTitle.trim();
@@ -351,7 +401,7 @@ export function WorkspaceRenameModal({
       toast.error(error instanceof Error ? error.message : String(error));
       setBusy(false);
     }
-  }, [busy, draftTitle, onClose, paseo.workspaces, t, target, toast]);
+  }, [busy, draftTitle, onClose, paseo.workspaces, t, target.reference, toast]);
 
   const mutedStyle = useMemo(
     () => ({ color: theme.colors.foregroundMuted, fontSize: theme.fontSize?.sm ?? 12 }),
@@ -371,6 +421,66 @@ export function WorkspaceRenameModal({
   );
 
   return (
+    <View style={styles.modalBody}>
+      <Text style={mutedStyle}>{t("workspace.renameHint")}</Text>
+      <TextInput
+        value={draftTitle}
+        onChangeText={setDraftTitle}
+        placeholder={t("workspace.renamePlaceholder")}
+        placeholderTextColor={theme.colors.foregroundMuted}
+        autoFocus
+        style={inputStyle}
+        onSubmitEditing={() => void submit()}
+      />
+      <View style={styles.modalFooterRow}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={onClose}
+          style={[
+            styles.modalItem,
+            styles.flexButton,
+            { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
+          ]}
+        >
+          <Text style={mutedStyle}>{t("common.cancel")}</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={() => void submit()}
+          style={[
+            styles.modalItem,
+            styles.flexButton,
+            { backgroundColor: theme.colors.accent, borderColor: theme.colors.accent },
+          ]}
+        >
+          <Text
+            style={{
+              color: theme.colors.accentForeground,
+              fontSize: theme.fontSize?.base ?? 14,
+              fontWeight: "600",
+            }}
+          >
+            {busy ? t("common.saving") : t("common.save")}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+export function WorkspaceRenameModal({
+  target,
+  theme,
+  onClose,
+}: {
+  target: WorkspaceTarget | null;
+  theme: PluginSidebarViewProps["theme"];
+  onClose(): void;
+}) {
+  const { t } = useTranslation(messages);
+  return (
     <Modal
       title={t("workspace.renameTitle")}
       open={target !== null}
@@ -379,52 +489,14 @@ export function WorkspaceRenameModal({
       }}
     >
       <Modal.Content>
-        <View style={styles.modalBody}>
-          <Text style={mutedStyle}>{t("workspace.renameHint")}</Text>
-          <TextInput
-            value={draftTitle}
-            onChangeText={setDraftTitle}
-            placeholder={t("workspace.renamePlaceholder")}
-            placeholderTextColor={theme.colors.foregroundMuted}
-            autoFocus
-            style={inputStyle}
-            onSubmitEditing={() => void submit()}
+        {target ? (
+          <WorkspaceRenameModalBody
+            key={`${target.reference.key}:${target.snapshot.title}`}
+            target={target}
+            theme={theme}
+            onClose={onClose}
           />
-          <View style={styles.modalFooterRow}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={onClose}
-              style={[
-                styles.modalItem,
-                styles.flexButton,
-                { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
-              ]}
-            >
-              <Text style={mutedStyle}>{t("common.cancel")}</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={() => void submit()}
-              style={[
-                styles.modalItem,
-                styles.flexButton,
-                { backgroundColor: theme.colors.accent, borderColor: theme.colors.accent },
-              ]}
-            >
-              <Text
-                style={{
-                  color: theme.colors.accentForeground,
-                  fontSize: theme.fontSize?.base ?? 14,
-                  fontWeight: "600",
-                }}
-              >
-                {busy ? t("common.saving") : t("common.save")}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
+        ) : null}
       </Modal.Content>
     </Modal>
   );

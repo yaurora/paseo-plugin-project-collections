@@ -127,6 +127,214 @@ function AgentSelectionRow({
   );
 }
 
+function ExportSessionOptionsSection({
+  format,
+  includeToolCalls,
+  includeReasoning,
+  exportDir,
+  savedPath,
+  theme,
+  sectionStyle,
+  textStyle,
+  inputStyle,
+  onChangeFormat,
+  onToggleToolCalls,
+  onToggleReasoning,
+  onChangeExportDir,
+  onOpenFolder,
+}: {
+  format: "md" | "json";
+  includeToolCalls: boolean;
+  includeReasoning: boolean;
+  exportDir: string;
+  savedPath: string | null;
+  theme: PluginSidebarViewProps["theme"];
+  sectionStyle: object;
+  textStyle: object;
+  inputStyle: object;
+  onChangeFormat(value: "md" | "json"): void;
+  onToggleToolCalls(): void;
+  onToggleReasoning(): void;
+  onChangeExportDir(value: string): void;
+  onOpenFolder(): void;
+}) {
+  const { t } = useTranslation(messages);
+  return (
+    <>
+      <Text style={sectionStyle}>{t("export.format")}</Text>
+      <View style={styles.rowGap}>
+        {(["md", "json"] as const).map((entry) => (
+          <Pressable
+            key={entry}
+            accessibilityRole="button"
+            onPress={() => onChangeFormat(entry)}
+            style={[
+              styles.chipButton,
+              {
+                backgroundColor: format === entry ? theme.colors.surface2 : theme.colors.surface1,
+                borderColor: format === entry ? theme.colors.accent : theme.colors.border,
+              },
+            ]}
+          >
+            <Text style={textStyle}>
+              {entry === "md" ? t("export.markdown") : t("export.json")}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <Text style={sectionStyle}>{t("export.include")}</Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onToggleToolCalls}
+        style={[
+          styles.optionRow,
+          {
+            backgroundColor: theme.colors.surface1,
+            borderColor: includeToolCalls ? theme.colors.accent : theme.colors.border,
+          },
+        ]}
+      >
+        <Icon
+          name={includeToolCalls ? "Check" : "Wrench"}
+          size={14}
+          color={includeToolCalls ? theme.colors.accent : theme.colors.foregroundMuted}
+        />
+        <Text style={textStyle}>{t("export.includeToolCalls")}</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onToggleReasoning}
+        style={[
+          styles.optionRow,
+          {
+            backgroundColor: theme.colors.surface1,
+            borderColor: includeReasoning ? theme.colors.accent : theme.colors.border,
+          },
+        ]}
+      >
+        <Icon
+          name={includeReasoning ? "Check" : "Brain"}
+          size={14}
+          color={includeReasoning ? theme.colors.accent : theme.colors.foregroundMuted}
+        />
+        <Text style={textStyle}>{t("export.includeReasoning")}</Text>
+      </Pressable>
+
+      <Text style={sectionStyle}>{t("export.saveDirectory")}</Text>
+      <TextInput
+        value={exportDir}
+        onChangeText={onChangeExportDir}
+        placeholder="~/Downloads"
+        placeholderTextColor={theme.colors.foregroundMuted}
+        style={inputStyle}
+      />
+
+      {savedPath ? (
+        <View
+          style={[
+            styles.savedBox,
+            { backgroundColor: theme.colors.surface1, borderColor: theme.colors.statusSuccess },
+          ]}
+        >
+          <Text numberOfLines={2} style={[textStyle, { flex: 1 }]}>
+            {t("export.savedAt", { path: savedPath })}
+          </Text>
+          <Pressable accessibilityRole="button" onPress={onOpenFolder}>
+            <Icon name="FolderOpen" size={16} color={theme.colors.accent} />
+          </Pressable>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+function ExportSessionFooter({
+  busy,
+  disabled,
+  theme,
+  textStyle,
+  mutedStyle,
+  onCopy,
+  onSave,
+  onClose,
+}: {
+  busy: boolean;
+  disabled: boolean;
+  theme: PluginSidebarViewProps["theme"];
+  textStyle: object;
+  mutedStyle: object;
+  onCopy(): void;
+  onSave(): void;
+  onClose(): void;
+}) {
+  const { t } = useTranslation(messages);
+  return (
+    <View
+      style={[
+        styles.footer,
+        { borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface0 },
+      ]}
+    >
+      <Pressable
+        accessibilityRole="button"
+        disabled={disabled}
+        onPress={onCopy}
+        style={[
+          styles.optionRow,
+          styles.flexButton,
+          { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
+          disabled ? styles.disabled : undefined,
+        ]}
+      >
+        <Icon name="Copy" size={14} color={theme.colors.foreground} />
+        <Text style={textStyle}>{busy ? t("common.working") : t("common.copy")}</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        disabled={disabled}
+        onPress={onSave}
+        style={[
+          styles.primaryButton,
+          styles.flexButton,
+          { backgroundColor: theme.colors.accent },
+          disabled ? styles.disabled : undefined,
+        ]}
+      >
+        <Text
+          style={{
+            color: theme.colors.accentForeground,
+            fontSize: theme.fontSize?.sm ?? 12,
+            fontWeight: "600",
+          }}
+        >
+          {busy ? t("common.saving") : t("export.saveFile")}
+        </Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onClose}
+        style={[
+          styles.optionRow,
+          { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
+        ]}
+      >
+        <Text style={mutedStyle}>{t("common.close")}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function sameAgentMeta(prev: SessionSourceAgent | undefined, next: SessionSourceAgent): boolean {
+  return (
+    prev !== undefined &&
+    prev.title === next.title &&
+    prev.provider === next.provider &&
+    prev.model === next.model &&
+    prev.createdAt === next.createdAt
+  );
+}
+
 function ExportSessionModalBody({
   target,
   hostLabel,
@@ -154,27 +362,15 @@ function ExportSessionModalBody({
   const [includeToolCalls, setIncludeToolCalls] = useState(true);
   const [includeReasoning, setIncludeReasoning] = useState(false);
   const [exportDir, setExportDir] = useState(() =>
-    target.snapshot.directory
-      ? `${target.snapshot.directory}/.paseo-exports`
-      : "~/Downloads",
+    target.snapshot.directory ? `${target.snapshot.directory}/.paseo-exports` : "~/Downloads",
   );
   const [busy, setBusy] = useState(false);
   const [savedPath, setSavedPath] = useState<string | null>(null);
 
   const onAgentMeta = useCallback((meta: SessionSourceAgent) => {
-    setAgentsById((current) => {
-      const prev = current[meta.agentId];
-      if (
-        prev &&
-        prev.title === meta.title &&
-        prev.provider === meta.provider &&
-        prev.model === meta.model &&
-        prev.createdAt === meta.createdAt
-      ) {
-        return current;
-      }
-      return { ...current, [meta.agentId]: meta };
-    });
+    setAgentsById((current) =>
+      sameAgentMeta(current[meta.agentId], meta) ? current : { ...current, [meta.agentId]: meta },
+    );
   }, []);
 
   const orderedAgents = useMemo(
@@ -187,12 +383,8 @@ function ExportSessionModalBody({
 
   const buildOutput = useCallback(async () => {
     const selectedAgents =
-      scope === "all"
-        ? orderedAgents
-        : orderedAgents.filter((agent) => agent.agentId === scope);
-    if (selectedAgents.length === 0) {
-      throw new Error(t("export.noSessionError"));
-    }
+      scope === "all" ? orderedAgents : orderedAgents.filter((agent) => agent.agentId === scope);
+    if (selectedAgents.length === 0) throw new Error(t("export.noSessionError"));
 
     const sessions: ExportableSession[] = [];
     for (const agent of selectedAgents) {
@@ -220,8 +412,7 @@ function ExportSessionModalBody({
       format === "md"
         ? formatSessionsAsMarkdown(meta, sessions, options)
         : formatSessionsAsJson(meta, sessions, options);
-    const filename = suggestExportFilename(meta.workspaceTitle, format, meta.exportedAt);
-    return { content, filename };
+    return { content, filename: suggestExportFilename(meta.workspaceTitle, format, meta.exportedAt) };
   }, [
     format,
     hostLabel,
@@ -305,7 +496,6 @@ function ExportSessionModalBody({
       {agentRefs.map((ref) => (
         <AgentMetaCollector key={ref.key} reference={ref} onMeta={onAgentMeta} />
       ))}
-
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <Text style={sectionStyle}>{t("export.sessions")}</Text>
         <Pressable
@@ -335,152 +525,37 @@ function ExportSessionModalBody({
             onPress={() => setScope(agent.agentId)}
           />
         ))}
-
-        <Text style={sectionStyle}>{t("export.format")}</Text>
-        <View style={styles.rowGap}>
-          {(["md", "json"] as const).map((entry) => (
-            <Pressable
-              key={entry}
-              accessibilityRole="button"
-              onPress={() => setFormat(entry)}
-              style={[
-                styles.chipButton,
-                {
-                  backgroundColor: format === entry ? theme.colors.surface2 : theme.colors.surface1,
-                  borderColor: format === entry ? theme.colors.accent : theme.colors.border,
-                },
-              ]}
-            >
-              <Text style={textStyle}>
-                {entry === "md" ? t("export.markdown") : t("export.json")}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-
-        <Text style={sectionStyle}>{t("export.include")}</Text>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setIncludeToolCalls((v) => !v)}
-          style={[
-            styles.optionRow,
-            {
-              backgroundColor: theme.colors.surface1,
-              borderColor: includeToolCalls ? theme.colors.accent : theme.colors.border,
-            },
-          ]}
-        >
-          <Icon
-            name={includeToolCalls ? "Check" : "Wrench"}
-            size={14}
-            color={includeToolCalls ? theme.colors.accent : theme.colors.foregroundMuted}
-          />
-          <Text style={textStyle}>{t("export.includeToolCalls")}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setIncludeReasoning((v) => !v)}
-          style={[
-            styles.optionRow,
-            {
-              backgroundColor: theme.colors.surface1,
-              borderColor: includeReasoning ? theme.colors.accent : theme.colors.border,
-            },
-          ]}
-        >
-          <Icon
-            name={includeReasoning ? "Check" : "Brain"}
-            size={14}
-            color={includeReasoning ? theme.colors.accent : theme.colors.foregroundMuted}
-          />
-          <Text style={textStyle}>{t("export.includeReasoning")}</Text>
-        </Pressable>
-
-        <Text style={sectionStyle}>{t("export.saveDirectory")}</Text>
-        <TextInput
-          value={exportDir}
-          onChangeText={setExportDir}
-          placeholder="~/Downloads"
-          placeholderTextColor={theme.colors.foregroundMuted}
-          style={inputStyle}
+        <ExportSessionOptionsSection
+          format={format}
+          includeToolCalls={includeToolCalls}
+          includeReasoning={includeReasoning}
+          exportDir={exportDir}
+          savedPath={savedPath}
+          theme={theme}
+          sectionStyle={sectionStyle}
+          textStyle={textStyle}
+          inputStyle={inputStyle}
+          onChangeFormat={setFormat}
+          onToggleToolCalls={() => setIncludeToolCalls((v) => !v)}
+          onToggleReasoning={() => setIncludeReasoning((v) => !v)}
+          onChangeExportDir={setExportDir}
+          onOpenFolder={() =>
+            void openFolder({ path: exportDir.trim() || "~/Downloads" }).catch((err) =>
+              toast.error(err instanceof Error ? err.message : String(err)),
+            )
+          }
         />
-
-        {savedPath ? (
-          <View
-            style={[
-              styles.savedBox,
-              { backgroundColor: theme.colors.surface1, borderColor: theme.colors.statusSuccess },
-            ]}
-          >
-            <Text numberOfLines={2} style={[textStyle, { flex: 1 }]}>
-              {t("export.savedAt", { path: savedPath })}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() =>
-                void openFolder({ path: exportDir.trim() || "~/Downloads" }).catch((err) =>
-                  toast.error(err instanceof Error ? err.message : String(err)),
-                )
-              }
-            >
-              <Icon name="FolderOpen" size={16} color={theme.colors.accent} />
-            </Pressable>
-          </View>
-        ) : null}
       </ScrollView>
-
-      <View
-        style={[
-          styles.footer,
-          { borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface0 },
-        ]}
-      >
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy || orderedAgents.length === 0}
-          onPress={() => void handleCopy()}
-          style={[
-            styles.optionRow,
-            styles.flexButton,
-            { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
-            busy || orderedAgents.length === 0 ? styles.disabled : undefined,
-          ]}
-        >
-          <Icon name="Copy" size={14} color={theme.colors.foreground} />
-          <Text style={textStyle}>{busy ? t("common.working") : t("common.copy")}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy || orderedAgents.length === 0}
-          onPress={() => void handleSave()}
-          style={[
-            styles.primaryButton,
-            styles.flexButton,
-            { backgroundColor: theme.colors.accent },
-            busy || orderedAgents.length === 0 ? styles.disabled : undefined,
-          ]}
-        >
-          <Text
-            style={{
-              color: theme.colors.accentForeground,
-              fontSize: theme.fontSize?.sm ?? 12,
-              fontWeight: "600",
-            }}
-          >
-            {busy ? t("common.saving") : t("export.saveFile")}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={onClose}
-          style={[
-            styles.optionRow,
-            { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
-          ]}
-        >
-          <Text style={mutedStyle}>{t("common.close")}</Text>
-        </Pressable>
-      </View>
+      <ExportSessionFooter
+        busy={busy}
+        disabled={busy || orderedAgents.length === 0}
+        theme={theme}
+        textStyle={textStyle}
+        mutedStyle={mutedStyle}
+        onCopy={() => void handleCopy()}
+        onSave={() => void handleSave()}
+        onClose={onClose}
+      />
     </View>
   );
 }
@@ -584,6 +659,437 @@ function ExistingWorkspaceMetaRow({
   );
 }
 
+function resolveTransferDestination(input: {
+  destKind: "project" | "workspace";
+  selectedWorkspaceRef: WorkspaceRef | null;
+  selectedProject: HostProjectRecord | null;
+  isolation: "directory" | "worktree";
+}): TransferDestination | null {
+  if (input.destKind === "workspace" && input.selectedWorkspaceRef) {
+    return {
+      kind: "existing_workspace",
+      hostId: input.selectedWorkspaceRef.hostId,
+      workspaceId: input.selectedWorkspaceRef.id,
+    };
+  }
+  if (input.destKind === "project" && input.selectedProject) {
+    return { kind: input.isolation, project: input.selectedProject };
+  }
+  return null;
+}
+
+function buildTransferSourceMeta(input: {
+  target: WorkspaceTarget;
+  allProjects: readonly HostProjectRecord[];
+  hostsById: ReadonlyMap<string, PluginHostSummary>;
+  fallbackTitle: string;
+}): SessionExportMeta {
+  const { target, allProjects, hostsById, fallbackTitle } = input;
+  const sourceProject = allProjects.find(
+    (p) => p.hostId === target.reference.hostId && p.rootPath === target.snapshot.directory,
+  );
+  return {
+    workspaceTitle: target.snapshot.title || fallbackTitle,
+    projectName: sourceProject?.displayName ?? null,
+    directory: target.snapshot.directory,
+    branch: target.snapshot.branch,
+    hostLabel: hostsById.get(target.reference.hostId)?.label ?? target.reference.hostId,
+    exportedAt: new Date().toISOString(),
+  };
+}
+
+function TransferDestinationSection({
+  destKind,
+  onlineProjects,
+  selectedProjectKey,
+  selectedProject,
+  isolation,
+  otherWorkspaceRefs,
+  hostsById,
+  selectedWorkspaceKey,
+  theme,
+  sectionStyle,
+  textStyle,
+  mutedStyle,
+  onChangeDestKind,
+  onSelectProjectKey,
+  onChangeIsolation,
+  onSelectWorkspaceKey,
+}: {
+  destKind: "project" | "workspace";
+  onlineProjects: readonly HostProjectRecord[];
+  selectedProjectKey: string | null;
+  selectedProject: HostProjectRecord | null;
+  isolation: "directory" | "worktree";
+  otherWorkspaceRefs: readonly WorkspaceRef[];
+  hostsById: ReadonlyMap<string, PluginHostSummary>;
+  selectedWorkspaceKey: string | null;
+  theme: PluginSidebarViewProps["theme"];
+  sectionStyle: object;
+  textStyle: object;
+  mutedStyle: object;
+  onChangeDestKind(kind: "project" | "workspace"): void;
+  onSelectProjectKey(key: string): void;
+  onChangeIsolation(value: "directory" | "worktree"): void;
+  onSelectWorkspaceKey(key: string): void;
+}) {
+  const { t } = useTranslation(messages);
+  return (
+    <>
+      <Text style={sectionStyle}>{t("transfer.destination")}</Text>
+      <View style={styles.rowGap}>
+        {(["project", "workspace"] as const).map((kind) => (
+          <Pressable
+            key={kind}
+            accessibilityRole="button"
+            onPress={() => onChangeDestKind(kind)}
+            style={[
+              styles.chipButton,
+              {
+                backgroundColor: destKind === kind ? theme.colors.surface2 : theme.colors.surface1,
+                borderColor: destKind === kind ? theme.colors.accent : theme.colors.border,
+              },
+            ]}
+          >
+            <Text style={textStyle}>
+              {kind === "project" ? t("transfer.targetProject") : t("transfer.existingWorkspace")}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {destKind === "project" ? (
+        <>
+          {onlineProjects.map((project) => {
+            const key = projectBindingKey(project.hostId, project.projectId);
+            const selected = selectedProjectKey === key;
+            return (
+              <Pressable
+                key={key}
+                accessibilityRole="button"
+                onPress={() => onSelectProjectKey(key)}
+                style={[
+                  styles.optionRow,
+                  {
+                    backgroundColor: theme.colors.surface1,
+                    borderColor: selected ? theme.colors.accent : theme.colors.border,
+                  },
+                ]}
+              >
+                <Icon
+                  name={selected ? "Check" : "Folder"}
+                  size={14}
+                  color={selected ? theme.colors.accent : theme.colors.foregroundMuted}
+                />
+                <View style={styles.optionText}>
+                  <Text numberOfLines={1} style={textStyle}>
+                    {project.displayName} · {project.hostLabel}
+                  </Text>
+                  <Text numberOfLines={1} style={mutedStyle}>
+                    {project.rootPath}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+          {selectedProject?.kind === "git" ? (
+            <View style={styles.rowGap}>
+              {(["directory", "worktree"] as const).map((choice) => (
+                <Pressable
+                  key={choice}
+                  accessibilityRole="button"
+                  onPress={() => onChangeIsolation(choice)}
+                  style={[
+                    styles.chipButton,
+                    {
+                      backgroundColor:
+                        isolation === choice ? theme.colors.surface2 : theme.colors.surface1,
+                      borderColor:
+                        isolation === choice ? theme.colors.accent : theme.colors.border,
+                    },
+                  ]}
+                >
+                  <Text style={textStyle}>
+                    {choice === "directory"
+                      ? t("transfer.projectDirectory")
+                      : t("transfer.newWorktree")}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+        </>
+      ) : otherWorkspaceRefs.length === 0 ? (
+        <Text style={mutedStyle}>{t("transfer.noOtherWorkspaces")}</Text>
+      ) : (
+        otherWorkspaceRefs.slice(0, 30).map((wsRef) => (
+          <ExistingWorkspaceMetaRow
+            key={wsRef.key}
+            reference={wsRef}
+            hostLabel={hostsById.get(wsRef.hostId)?.label ?? wsRef.hostId}
+            selected={selectedWorkspaceKey === wsRef.key}
+            theme={theme}
+            onSelect={() => onSelectWorkspaceKey(wsRef.key)}
+          />
+        ))
+      )}
+    </>
+  );
+}
+
+function TransferProviderSection({
+  loadingProviders,
+  providerChoices,
+  providerSelection,
+  theme,
+  sectionStyle,
+  textStyle,
+  mutedStyle,
+  onSelectProvider,
+}: {
+  loadingProviders: boolean;
+  providerChoices: readonly ProviderModelChoice[];
+  providerSelection: string | null;
+  theme: PluginSidebarViewProps["theme"];
+  sectionStyle: object;
+  textStyle: object;
+  mutedStyle: object;
+  onSelectProvider(selection: string): void;
+}) {
+  const { t } = useTranslation(messages);
+  return (
+    <>
+      <Text style={sectionStyle}>{t("transfer.targetProviderModel")}</Text>
+      {loadingProviders ? (
+        <Text style={mutedStyle}>{t("transfer.loadingProviders")}</Text>
+      ) : providerChoices.length === 0 ? (
+        <Text style={mutedStyle}>{t("transfer.noModels")}</Text>
+      ) : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rowGap}>
+          {providerChoices.map((choice) => {
+            const selected = providerSelection === choice.selection;
+            return (
+              <Pressable
+                key={choice.selection}
+                accessibilityRole="button"
+                onPress={() => onSelectProvider(choice.selection)}
+                style={[
+                  styles.chipButton,
+                  {
+                    backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
+                    borderColor: selected ? theme.colors.accent : theme.colors.border,
+                  },
+                ]}
+              >
+                <Text style={textStyle} numberOfLines={1}>
+                  {choice.providerLabel}: {choice.modelLabel}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
+    </>
+  );
+}
+
+function TransferFooter({
+  mode,
+  busy,
+  disabled,
+  theme,
+  mutedStyle,
+  onClose,
+  onSubmit,
+}: {
+  mode: "move" | "handoff";
+  busy: boolean;
+  disabled: boolean;
+  theme: PluginSidebarViewProps["theme"];
+  mutedStyle: object;
+  onClose(): void;
+  onSubmit(): void;
+}) {
+  const { t } = useTranslation(messages);
+  const submitLabel = busy
+    ? t("transfer.transferring")
+    : mode === "move"
+      ? t("transfer.moveSubmit")
+      : t("transfer.handoffSubmit");
+  return (
+    <View
+      style={[
+        styles.footer,
+        { borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface0 },
+      ]}
+    >
+      <Pressable
+        accessibilityRole="button"
+        onPress={onClose}
+        style={[
+          styles.optionRow,
+          styles.flexButton,
+          { backgroundColor: theme.colors.surface1, borderColor: theme.colors.border },
+        ]}
+      >
+        <Text style={mutedStyle}>{t("common.cancel")}</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        disabled={disabled}
+        onPress={onSubmit}
+        style={[
+          styles.primaryButton,
+          styles.flexButton,
+          { backgroundColor: theme.colors.accent },
+          disabled ? styles.disabled : undefined,
+        ]}
+      >
+        <Text
+          style={{
+            color: theme.colors.accentForeground,
+            fontSize: theme.fontSize?.sm ?? 12,
+            fontWeight: "600",
+          }}
+        >
+          {submitLabel}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function useHostProviderChoices(
+  targetHostId: string | null,
+  sourceAgent: SessionSourceAgent | null,
+  selectedSelection: string | null,
+) {
+  const [providerState, setProviderState] = useState<{
+    hostId: string | null;
+    choices: ProviderModelChoice[];
+  }>({ hostId: null, choices: [] });
+
+  useEffect(() => {
+    if (!targetHostId) return;
+    let cancelled = false;
+    void fetchProviderOptionsForHost(targetHostId)
+      .then((choices) => {
+        if (!cancelled) setProviderState({ hostId: targetHostId, choices });
+      })
+      .catch(() => {
+        if (!cancelled) setProviderState({ hostId: targetHostId, choices: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [targetHostId]);
+
+  const loadingProviders = Boolean(targetHostId && providerState.hostId !== targetHostId);
+  const providerChoices = useMemo(
+    () => (targetHostId && providerState.hostId === targetHostId ? providerState.choices : []),
+    [providerState.choices, providerState.hostId, targetHostId],
+  );
+  const effectiveProviderSelection = useMemo(() => {
+    if (selectedSelection && providerChoices.some((c) => c.selection === selectedSelection)) {
+      return selectedSelection;
+    }
+    return resolveInitialProviderSelection(
+      providerChoices,
+      sourceAgent?.provider ?? null,
+      sourceAgent?.model ?? null,
+    );
+  }, [providerChoices, selectedSelection, sourceAgent?.model, sourceAgent?.provider]);
+
+  return { loadingProviders, providerChoices, effectiveProviderSelection };
+}
+
+function buildTransferModalStyles(theme: PluginSidebarViewProps["theme"]) {
+  const smFont = theme.fontSize?.sm ?? 12;
+  return {
+    sectionStyle: {
+      color: theme.colors.foregroundMuted,
+      fontSize: smFont - 1,
+      fontWeight: "600" as const,
+      marginTop: 6,
+    },
+    textStyle: { color: theme.colors.foreground, fontSize: smFont },
+    mutedStyle: { color: theme.colors.foregroundMuted, fontSize: smFont - 1 },
+    inputStyle: [
+      styles.input,
+      {
+        color: theme.colors.foreground,
+        backgroundColor: theme.colors.surface1,
+        borderColor: theme.colors.border,
+        fontSize: smFont,
+      },
+    ],
+  };
+}
+
+function resolveDefaultProjectKey(
+  onlineProjects: readonly HostProjectRecord[],
+  sourceHostId: string,
+): string | null {
+  const preferred = onlineProjects.find((p) => p.hostId === sourceHostId) ?? onlineProjects[0];
+  return preferred ? projectBindingKey(preferred.hostId, preferred.projectId) : null;
+}
+
+function resolveTransferSelection(input: {
+  allProjects: readonly HostProjectRecord[];
+  otherWorkspaceRefs: readonly WorkspaceRef[];
+  orderedAgents: readonly SessionSourceAgent[];
+  sourceHostId: string;
+  destKind: "project" | "workspace";
+  selectedProjectKey: string | null;
+  selectedWorkspaceKey: string | null;
+  selectedAgentId: string | null;
+  isolation: "directory" | "worktree";
+}) {
+  const onlineProjects = input.allProjects.filter((p) => p.isHostOnline);
+  const effectiveProjectKey =
+    input.selectedProjectKey ?? resolveDefaultProjectKey(onlineProjects, input.sourceHostId);
+  const selectedProject =
+    onlineProjects.find((p) => projectBindingKey(p.hostId, p.projectId) === effectiveProjectKey) ??
+    null;
+  const selectedWorkspaceRef =
+    input.otherWorkspaceRefs.find((ref) => ref.key === input.selectedWorkspaceKey) ?? null;
+  const effectiveIsolation: "directory" | "worktree" =
+    selectedProject?.kind === "git" ? input.isolation : "directory";
+  const targetHostId =
+    input.destKind === "workspace"
+      ? (selectedWorkspaceRef?.hostId ?? null)
+      : (selectedProject?.hostId ?? null);
+  const sourceAgent =
+    input.orderedAgents.find((a) => a.agentId === input.selectedAgentId) ??
+    input.orderedAgents[0] ??
+    null;
+  return {
+    onlineProjects,
+    effectiveProjectKey,
+    selectedProject,
+    selectedWorkspaceRef,
+    effectiveIsolation,
+    targetHostId,
+    sourceAgent,
+  };
+}
+
+function useAppTranslation() {
+  return useTranslation(messages);
+}
+type TranslateFn = ReturnType<typeof useAppTranslation>["t"];
+
+function getTransferInitialTitle(
+  mode: "move" | "handoff",
+  snapshotTitle: string,
+  t: TranslateFn,
+): string {
+  if (mode === "handoff") {
+    return t("transfer.defaultHandoffTitle", { name: snapshotTitle || t("transfer.taskFallback") });
+  }
+  return snapshotTitle || t("transfer.defaultMovedTitle");
+}
+
 function SessionTransferModalBody({
   mode,
   target,
@@ -619,34 +1125,18 @@ function SessionTransferModalBody({
   const [selectedProjectKey, setSelectedProjectKey] = useState<string | null>(null);
   const [selectedWorkspaceKey, setSelectedWorkspaceKey] = useState<string | null>(null);
   const [isolation, setIsolation] = useState<"directory" | "worktree">("directory");
-  const [providerChoices, setProviderChoices] = useState<ProviderModelChoice[]>([]);
   const [providerSelection, setProviderSelection] = useState<string | null>(null);
-  const [loadingProviders, setLoadingProviders] = useState(false);
   const [titleDraft, setTitleDraft] = useState(() =>
-    mode === "handoff"
-      ? t("transfer.defaultHandoffTitle", {
-          name: target.snapshot.title || t("transfer.taskFallback"),
-        })
-      : target.snapshot.title || t("transfer.defaultMovedTitle"),
+    getTransferInitialTitle(mode, target.snapshot.title, t),
   );
   const [instructions, setInstructions] = useState("");
   const [archiveSource, setArchiveSource] = useState(mode === "move");
   const [busy, setBusy] = useState(false);
 
   const onAgentMeta = useCallback((meta: SessionSourceAgent) => {
-    setAgentsById((current) => {
-      const prev = current[meta.agentId];
-      if (
-        prev &&
-        prev.title === meta.title &&
-        prev.provider === meta.provider &&
-        prev.model === meta.model &&
-        prev.createdAt === meta.createdAt
-      ) {
-        return current;
-      }
-      return { ...current, [meta.agentId]: meta };
-    });
+    setAgentsById((current) =>
+      sameAgentMeta(current[meta.agentId], meta) ? current : { ...current, [meta.agentId]: meta },
+    );
   }, []);
 
   const orderedAgents = useMemo(
@@ -656,147 +1146,86 @@ function SessionTransferModalBody({
         .filter((item): item is SessionSourceAgent => Boolean(item)),
     [agentRefs, agentsById],
   );
-
-  useEffect(() => {
-    if (!selectedAgentId && orderedAgents.length > 0) {
-      setSelectedAgentId(orderedAgents[0]!.agentId);
-    }
-  }, [orderedAgents, selectedAgentId]);
-
-  const onlineProjects = useMemo(
-    () => allProjects.filter((p) => p.isHostOnline),
-    [allProjects],
-  );
-
-  useEffect(() => {
-    if (!selectedProjectKey && onlineProjects.length > 0) {
-      const preferred =
-        onlineProjects.find((p) => p.hostId === target.reference.hostId) ?? onlineProjects[0]!;
-      setSelectedProjectKey(projectBindingKey(preferred.hostId, preferred.projectId));
-    }
-  }, [onlineProjects, selectedProjectKey, target.reference.hostId]);
-
-  const selectedProject = useMemo(
+  const {
+    onlineProjects,
+    effectiveProjectKey,
+    selectedProject,
+    selectedWorkspaceRef,
+    effectiveIsolation,
+    targetHostId,
+    sourceAgent,
+  } = useMemo(
     () =>
-      onlineProjects.find(
-        (p) => projectBindingKey(p.hostId, p.projectId) === selectedProjectKey,
-      ) ?? null,
-    [onlineProjects, selectedProjectKey],
+      resolveTransferSelection({
+        allProjects,
+        otherWorkspaceRefs,
+        orderedAgents,
+        sourceHostId: target.reference.hostId,
+        destKind,
+        selectedProjectKey,
+        selectedWorkspaceKey,
+        selectedAgentId,
+        isolation,
+      }),
+    [
+      allProjects,
+      destKind,
+      isolation,
+      orderedAgents,
+      otherWorkspaceRefs,
+      selectedAgentId,
+      selectedProjectKey,
+      selectedWorkspaceKey,
+      target.reference.hostId,
+    ],
   );
-
-  const selectedWorkspaceRef = useMemo(
-    () => otherWorkspaceRefs.find((ref) => ref.key === selectedWorkspaceKey) ?? null,
-    [otherWorkspaceRefs, selectedWorkspaceKey],
+  const { loadingProviders, providerChoices, effectiveProviderSelection } = useHostProviderChoices(
+    targetHostId,
+    sourceAgent,
+    providerSelection,
   );
-
-  const targetHostId =
-    destKind === "workspace"
-      ? (selectedWorkspaceRef?.hostId ?? null)
-      : (selectedProject?.hostId ?? null);
-
-  const sourceAgent = useMemo(
-    () =>
-      orderedAgents.find((a) => a.agentId === selectedAgentId) ?? orderedAgents[0] ?? null,
-    [orderedAgents, selectedAgentId],
-  );
-
-  useEffect(() => {
-    if (!targetHostId) {
-      setProviderChoices([]);
-      setProviderSelection(null);
-      return;
-    }
-    let cancelled = false;
-    setLoadingProviders(true);
-    void fetchProviderOptionsForHost(targetHostId)
-      .then((choices) => {
-        if (cancelled) return;
-        setProviderChoices(choices);
-        setProviderSelection((current) => {
-          if (current && choices.some((c) => c.selection === current)) return current;
-          return resolveInitialProviderSelection(
-            choices,
-            sourceAgent?.provider ?? null,
-            sourceAgent?.model ?? null,
-          );
-        });
-      })
-      .catch(() => {
-        if (!cancelled) setProviderChoices([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingProviders(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [sourceAgent?.model, sourceAgent?.provider, targetHostId]);
-
-  useEffect(() => {
-    if (selectedProject && selectedProject.kind !== "git" && isolation === "worktree") {
-      setIsolation("directory");
-    }
-  }, [isolation, selectedProject]);
+  const modalStyles = useMemo(() => buildTransferModalStyles(view.theme), [view.theme]);
 
   const handleSubmit = useCallback(async () => {
-    if (busy || !sourceAgent || !providerSelection) return;
-    let destination: TransferDestination | null = null;
-    if (destKind === "workspace" && selectedWorkspaceRef) {
-      destination = {
-        kind: "existing_workspace",
-        hostId: selectedWorkspaceRef.hostId,
-        workspaceId: selectedWorkspaceRef.id,
-      };
-    } else if (destKind === "project" && selectedProject) {
-      destination = {
-        kind: isolation,
-        project: selectedProject,
-      };
-    }
+    if (busy || !sourceAgent || !effectiveProviderSelection) return;
+    const destination = resolveTransferDestination({
+      destKind,
+      selectedWorkspaceRef,
+      selectedProject,
+      isolation: effectiveIsolation,
+    });
     if (!destination) {
       toast.error(t("transfer.chooseDestinationError"));
       return;
     }
-
     setBusy(true);
     try {
-      const sourceProject = allProjects.find(
-        (p) => p.hostId === target.reference.hostId && p.rootPath === target.snapshot.directory,
-      );
       const result = await executeSessionTransfer({
         mode,
         sourceHostId: target.reference.hostId,
         sourceWorkspaceId: target.reference.id,
-        sourceMeta: {
-          workspaceTitle: target.snapshot.title || t("common.workspaceFallback"),
-          projectName: sourceProject?.displayName ?? null,
-          directory: target.snapshot.directory,
-          branch: target.snapshot.branch,
-          hostLabel: hostsById.get(target.reference.hostId)?.label ?? target.reference.hostId,
-          exportedAt: new Date().toISOString(),
-        },
+        sourceMeta: buildTransferSourceMeta({
+          target,
+          allProjects,
+          hostsById,
+          fallbackTitle: t("common.workspaceFallback"),
+        }),
         sourceLabels: target.snapshot.labels,
         sourcePinned: target.snapshot.pinned,
         sourceAgents: [sourceAgent],
         destination,
-        providerModel: providerSelection,
+        providerModel: effectiveProviderSelection,
         workspaceTitle: titleDraft,
         agentTitle: titleDraft,
         instructions,
         archiveSource,
       });
-
-      toast.show(
-        mode === "move" ? t("transfer.movedToast") : t("transfer.handoffCreatedToast"),
-        { variant: "success" },
-      );
+      toast.show(mode === "move" ? t("transfer.movedToast") : t("transfer.handoffCreatedToast"), {
+        variant: "success",
+      });
       onClose();
       if (result.archiveWarnings.length > 0) {
-        onArchiveWarnings(
-          target.reference,
-          target.snapshot.title,
-          result.archiveWarnings,
-        );
+        onArchiveWarnings(target.reference, target.snapshot.title, result.archiveWarnings);
       }
       view.navigation.openWorkspace({
         kind: "workspace",
@@ -813,80 +1242,35 @@ function SessionTransferModalBody({
     archiveSource,
     busy,
     destKind,
+    effectiveIsolation,
+    effectiveProviderSelection,
     hostsById,
     instructions,
-    isolation,
     mode,
     onArchiveWarnings,
     onClose,
-    providerSelection,
     selectedProject,
     selectedWorkspaceRef,
     sourceAgent,
     t,
-    target.reference,
-    target.snapshot.branch,
-    target.snapshot.directory,
-    target.snapshot.labels,
-    target.snapshot.pinned,
-    target.snapshot.title,
+    target,
     titleDraft,
     toast,
     view.navigation,
   ]);
-
-  const sectionStyle = useMemo(
-    () => ({
-      color: view.theme.colors.foregroundMuted,
-      fontSize: (view.theme.fontSize?.sm ?? 12) - 1,
-      fontWeight: "600" as const,
-      marginTop: 6,
-    }),
-    [view.theme.colors.foregroundMuted, view.theme.fontSize?.sm],
-  );
-  const textStyle = useMemo(
-    () => ({ color: view.theme.colors.foreground, fontSize: view.theme.fontSize?.sm ?? 12 }),
-    [view.theme.colors.foreground, view.theme.fontSize?.sm],
-  );
-  const mutedStyle = useMemo(
-    () => ({
-      color: view.theme.colors.foregroundMuted,
-      fontSize: (view.theme.fontSize?.sm ?? 12) - 1,
-    }),
-    [view.theme.colors.foregroundMuted, view.theme.fontSize?.sm],
-  );
-  const inputStyle = useMemo(
-    () => [
-      styles.input,
-      {
-        color: view.theme.colors.foreground,
-        backgroundColor: view.theme.colors.surface1,
-        borderColor: view.theme.colors.border,
-        fontSize: view.theme.fontSize?.sm ?? 12,
-      },
-    ],
-    [
-      view.theme.colors.border,
-      view.theme.colors.foreground,
-      view.theme.colors.surface1,
-      view.theme.fontSize?.sm,
-    ],
-  );
 
   return (
     <View style={styles.container}>
       {agentRefs.map((ref) => (
         <AgentMetaCollector key={ref.key} reference={ref} onMeta={onAgentMeta} />
       ))}
-
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        <Text style={mutedStyle}>
+        <Text style={modalStyles.mutedStyle}>
           {mode === "move" ? t("transfer.moveHint") : t("transfer.handoffHint")}
         </Text>
-
-        <Text style={sectionStyle}>{t("transfer.sourceSession")}</Text>
+        <Text style={modalStyles.sectionStyle}>{t("transfer.sourceSession")}</Text>
         {orderedAgents.length === 0 ? (
-          <Text style={mutedStyle}>{t("transfer.noSessions")}</Text>
+          <Text style={modalStyles.mutedStyle}>{t("transfer.noSessions")}</Text>
         ) : (
           orderedAgents.map((agent) => (
             <AgentSelectionRow
@@ -898,172 +1282,55 @@ function SessionTransferModalBody({
             />
           ))
         )}
-
-        <Text style={sectionStyle}>{t("transfer.destination")}</Text>
-        <View style={styles.rowGap}>
-          {(["project", "workspace"] as const).map((kind) => (
-            <Pressable
-              key={kind}
-              accessibilityRole="button"
-              onPress={() => setDestKind(kind)}
-              style={[
-                styles.chipButton,
-                {
-                  backgroundColor:
-                    destKind === kind ? view.theme.colors.surface2 : view.theme.colors.surface1,
-                  borderColor:
-                    destKind === kind ? view.theme.colors.accent : view.theme.colors.border,
-                },
-              ]}
-            >
-              <Text style={textStyle}>
-                {kind === "project"
-                  ? t("transfer.targetProject")
-                  : t("transfer.existingWorkspace")}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-
-        {destKind === "project" ? (
-          <>
-            {onlineProjects.map((project) => {
-              const key = projectBindingKey(project.hostId, project.projectId);
-              const selected = selectedProjectKey === key;
-              return (
-                <Pressable
-                  key={key}
-                  accessibilityRole="button"
-                  onPress={() => setSelectedProjectKey(key)}
-                  style={[
-                    styles.optionRow,
-                    {
-                      backgroundColor: view.theme.colors.surface1,
-                      borderColor: selected ? view.theme.colors.accent : view.theme.colors.border,
-                    },
-                  ]}
-                >
-                  <Icon
-                    name={selected ? "Check" : "Folder"}
-                    size={14}
-                    color={selected ? view.theme.colors.accent : view.theme.colors.foregroundMuted}
-                  />
-                  <View style={styles.optionText}>
-                    <Text numberOfLines={1} style={textStyle}>
-                      {project.displayName} · {project.hostLabel}
-                    </Text>
-                    <Text numberOfLines={1} style={mutedStyle}>
-                      {project.rootPath}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-
-            {selectedProject?.kind === "git" ? (
-              <View style={styles.rowGap}>
-                {(["directory", "worktree"] as const).map((choice) => (
-                  <Pressable
-                    key={choice}
-                    accessibilityRole="button"
-                    onPress={() => setIsolation(choice)}
-                    style={[
-                      styles.chipButton,
-                      {
-                        backgroundColor:
-                          isolation === choice
-                            ? view.theme.colors.surface2
-                            : view.theme.colors.surface1,
-                        borderColor:
-                          isolation === choice
-                            ? view.theme.colors.accent
-                            : view.theme.colors.border,
-                      },
-                    ]}
-                  >
-                    <Text style={textStyle}>
-                      {choice === "directory"
-                        ? t("transfer.projectDirectory")
-                        : t("transfer.newWorktree")}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-          </>
-        ) : otherWorkspaceRefs.length === 0 ? (
-          <Text style={mutedStyle}>{t("transfer.noOtherWorkspaces")}</Text>
-        ) : (
-          otherWorkspaceRefs.slice(0, 30).map((wsRef) => (
-            <ExistingWorkspaceMetaRow
-              key={wsRef.key}
-              reference={wsRef}
-              hostLabel={hostsById.get(wsRef.hostId)?.label ?? wsRef.hostId}
-              selected={selectedWorkspaceKey === wsRef.key}
-              theme={view.theme}
-              onSelect={() => setSelectedWorkspaceKey(wsRef.key)}
-            />
-          ))
-        )}
-
-        <Text style={sectionStyle}>{t("transfer.targetProviderModel")}</Text>
-        {loadingProviders ? (
-          <Text style={mutedStyle}>{t("transfer.loadingProviders")}</Text>
-        ) : providerChoices.length === 0 ? (
-          <Text style={mutedStyle}>{t("transfer.noModels")}</Text>
-        ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rowGap}>
-            {providerChoices.map((choice) => {
-              const selected = providerSelection === choice.selection;
-              return (
-                <Pressable
-                  key={choice.selection}
-                  accessibilityRole="button"
-                  onPress={() => setProviderSelection(choice.selection)}
-                  style={[
-                    styles.chipButton,
-                    {
-                      backgroundColor: selected
-                        ? view.theme.colors.surface2
-                        : view.theme.colors.surface1,
-                      borderColor: selected ? view.theme.colors.accent : view.theme.colors.border,
-                    },
-                  ]}
-                >
-                  <Text style={textStyle} numberOfLines={1}>
-                    {choice.providerLabel}: {choice.modelLabel}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        )}
-
-        <Text style={sectionStyle}>{t("transfer.titleLabel")}</Text>
+        <TransferDestinationSection
+          destKind={destKind}
+          onlineProjects={onlineProjects}
+          selectedProjectKey={effectiveProjectKey}
+          selectedProject={selectedProject}
+          isolation={effectiveIsolation}
+          otherWorkspaceRefs={otherWorkspaceRefs}
+          hostsById={hostsById}
+          selectedWorkspaceKey={selectedWorkspaceKey}
+          theme={view.theme}
+          sectionStyle={modalStyles.sectionStyle}
+          textStyle={modalStyles.textStyle}
+          mutedStyle={modalStyles.mutedStyle}
+          onChangeDestKind={setDestKind}
+          onSelectProjectKey={setSelectedProjectKey}
+          onChangeIsolation={setIsolation}
+          onSelectWorkspaceKey={setSelectedWorkspaceKey}
+        />
+        <TransferProviderSection
+          loadingProviders={loadingProviders}
+          providerChoices={providerChoices}
+          providerSelection={effectiveProviderSelection}
+          theme={view.theme}
+          sectionStyle={modalStyles.sectionStyle}
+          textStyle={modalStyles.textStyle}
+          mutedStyle={modalStyles.mutedStyle}
+          onSelectProvider={setProviderSelection}
+        />
+        <Text style={modalStyles.sectionStyle}>{t("transfer.titleLabel")}</Text>
         <TextInput
           value={titleDraft}
           onChangeText={setTitleDraft}
           placeholder={t("transfer.titlePlaceholder")}
           placeholderTextColor={view.theme.colors.foregroundMuted}
-          style={inputStyle}
+          style={modalStyles.inputStyle}
         />
-
-        <Text style={sectionStyle}>
+        <Text style={modalStyles.sectionStyle}>
           {mode === "handoff" ? t("transfer.handoffInstructions") : t("transfer.moveNotes")}
         </Text>
         <TextInput
           value={instructions}
           onChangeText={setInstructions}
           placeholder={
-            mode === "handoff"
-              ? t("transfer.handoffPlaceholder")
-              : t("transfer.movePlaceholder")
+            mode === "handoff" ? t("transfer.handoffPlaceholder") : t("transfer.movePlaceholder")
           }
           placeholderTextColor={view.theme.colors.foregroundMuted}
           multiline
-          style={[inputStyle, styles.multilineInput]}
+          style={[modalStyles.inputStyle, styles.multilineInput]}
         />
-
         <Pressable
           accessibilityRole="button"
           onPress={() => setArchiveSource((v) => !v)}
@@ -1080,53 +1347,18 @@ function SessionTransferModalBody({
             size={14}
             color={archiveSource ? view.theme.colors.accent : view.theme.colors.foregroundMuted}
           />
-          <Text style={textStyle}>{t("transfer.archiveOriginal")}</Text>
+          <Text style={modalStyles.textStyle}>{t("transfer.archiveOriginal")}</Text>
         </Pressable>
       </ScrollView>
-
-      <View
-        style={[
-          styles.footer,
-          { borderTopColor: view.theme.colors.border, backgroundColor: view.theme.colors.surface0 },
-        ]}
-      >
-        <Pressable
-          accessibilityRole="button"
-          onPress={onClose}
-          style={[
-            styles.optionRow,
-            styles.flexButton,
-            { backgroundColor: view.theme.colors.surface1, borderColor: view.theme.colors.border },
-          ]}
-        >
-          <Text style={mutedStyle}>{t("common.cancel")}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy || !sourceAgent || !providerSelection}
-          onPress={() => void handleSubmit()}
-          style={[
-            styles.primaryButton,
-            styles.flexButton,
-            { backgroundColor: view.theme.colors.accent },
-            busy || !sourceAgent || !providerSelection ? styles.disabled : undefined,
-          ]}
-        >
-          <Text
-            style={{
-              color: view.theme.colors.accentForeground,
-              fontSize: view.theme.fontSize?.sm ?? 12,
-              fontWeight: "600",
-            }}
-          >
-            {busy
-              ? t("transfer.transferring")
-              : mode === "move"
-                ? t("transfer.moveSubmit")
-                : t("transfer.handoffSubmit")}
-          </Text>
-        </Pressable>
-      </View>
+      <TransferFooter
+        mode={mode}
+        busy={busy}
+        disabled={busy || !sourceAgent || !effectiveProviderSelection}
+        theme={view.theme}
+        mutedStyle={modalStyles.mutedStyle}
+        onClose={onClose}
+        onSubmit={() => void handleSubmit()}
+      />
     </View>
   );
 }

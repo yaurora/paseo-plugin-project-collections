@@ -101,11 +101,76 @@ function resolvePrimaryRef(
   return null;
 }
 
+function shouldHideTopLevelGroup(
+  placementsCount: number,
+  workspacesCount: number,
+  showEmptyTopLevel: boolean,
+  searchQuery: string,
+): boolean {
+  if (placementsCount === 0) return true;
+  return workspacesCount === 0 && (!showEmptyTopLevel || searchQuery.trim().length > 0);
+}
+
+function TopLevelGroupBody({
+  workspaces,
+  showEmptyTopLevel,
+  hostsById,
+  showHostBadge,
+  showProjectName,
+  view,
+  onOpenWorkspaceContextMenu,
+}: {
+  workspaces: readonly WorkspaceRef[];
+  showEmptyTopLevel: boolean;
+  hostsById: ReadonlyMap<string, PluginHostSummary>;
+  showHostBadge: boolean;
+  showProjectName: boolean;
+  view: PluginSidebarViewProps;
+  onOpenWorkspaceContextMenu(
+    ref: WorkspaceRef,
+    snapshot: WorkspaceMenuSnapshot,
+    anchor: ContextMenuPosition | null,
+  ): void;
+}) {
+  const { t } = useTranslation(messages);
+  if (workspaces.length === 0) {
+    if (!showEmptyTopLevel) return null;
+    return (
+      <Text
+        style={{
+          color: view.theme.colors.foregroundMuted,
+          fontSize: (view.theme.fontSize?.sm ?? 12) - 1,
+          paddingLeft: 36,
+          paddingVertical: 3,
+        }}
+      >
+        {t("sidebar.noTopLevelWorkspaces")}
+      </Text>
+    );
+  }
+  return (
+    <>
+      {workspaces.map((wsRef) => (
+        <WorkspaceRow
+          key={wsRef.key}
+          reference={wsRef}
+          view={view}
+          indent={34}
+          hostLabel={hostsById.get(wsRef.hostId)?.label ?? wsRef.hostId}
+          showHostBadge={showHostBadge}
+          showProjectName={showProjectName}
+          onOpenContextMenu={onOpenWorkspaceContextMenu}
+        />
+      ))}
+    </>
+  );
+}
+
 export function TopLevelGroup({
   collectionId,
   placements,
   extraDisplayPlacements = [],
-  projectRefsByKey,
+  projectRefsByKey: _projectRefsByKey,
   hostsById,
   view,
   collapsed,
@@ -214,8 +279,7 @@ export function TopLevelGroup({
     [view.theme.colors.foregroundMuted, view.theme.fontSize?.sm],
   );
 
-  if (placements.length === 0) return null;
-  if (workspaces.length === 0 && (!showEmptyTopLevel || searchQuery.trim().length > 0)) {
+  if (shouldHideTopLevelGroup(placements.length, workspaces.length, showEmptyTopLevel, searchQuery)) {
     return null;
   }
 
@@ -259,34 +323,239 @@ export function TopLevelGroup({
           <Icon name="Plus" size={13} color={view.theme.colors.foregroundMuted} />
         </Pressable>
       </View>
-      {!collapsed
-        ? workspaces.map((wsRef) => (
-            <WorkspaceRow
-              key={wsRef.key}
-              reference={wsRef}
-              view={view}
-              indent={34}
-              hostLabel={hostsById.get(wsRef.hostId)?.label ?? wsRef.hostId}
-              showHostBadge={showHostBadge}
-              showProjectName={hasDistinctProjectNames}
-              onOpenContextMenu={onOpenWorkspaceContextMenu}
-            />
-          ))
-        : null}
-      {!collapsed && workspaces.length === 0 && showEmptyTopLevel ? (
-        <Text
-          style={{
-            color: view.theme.colors.foregroundMuted,
-            fontSize: (view.theme.fontSize?.sm ?? 12) - 1,
-            paddingLeft: 36,
-            paddingVertical: 3,
-          }}
-        >
-          {t("sidebar.noTopLevelWorkspaces")}
-        </Text>
+      {!collapsed ? (
+        <TopLevelGroupBody
+          workspaces={workspaces}
+          showEmptyTopLevel={showEmptyTopLevel}
+          hostsById={hostsById}
+          showHostBadge={showHostBadge}
+          showProjectName={hasDistinctProjectNames}
+          view={view}
+          onOpenWorkspaceContextMenu={onOpenWorkspaceContextMenu}
+        />
       ) : null}
     </View>
   );
+}
+
+function shouldHideProjectBranch(input: {
+  hasQuery: boolean;
+  showEmptyProjects: boolean;
+  workspacesCount: number;
+  matchesNameQuery: boolean;
+  hasVisibleBranchChildren: boolean;
+}): boolean {
+  const { hasQuery, showEmptyProjects, workspacesCount, matchesNameQuery, hasVisibleBranchChildren } =
+    input;
+  if (hasQuery) {
+    return workspacesCount === 0 && !matchesNameQuery && !hasVisibleBranchChildren;
+  }
+  return !showEmptyProjects && workspacesCount === 0 && !hasVisibleBranchChildren;
+}
+
+function ProjectBranchBody({
+  workspaces,
+  nestedSubProjects,
+  shouldShowDiscovered,
+  scanPlacement,
+  projectRefsByKey,
+  hostsById,
+  activeHostId,
+  view,
+  indentLevel,
+  indentOffset,
+  rowIndent,
+  collapsedSubProjects,
+  registeredPaths,
+  registeredRemotes,
+  expandedDiscoveredDirs,
+  collapsedDiscoveredDirs,
+  scanCache,
+  workspaceSort,
+  showBackground,
+  showEmptyProjects,
+  showHostBadge,
+  searchQuery,
+  hasQuery,
+  onToggleCollapse,
+  onToggleDiscoveredDir,
+  onCreate,
+  onCreateAtDiscoveredDir,
+  onOpenProjectContextMenu,
+  onOpenDiscoveredContextMenu,
+  onOpenWorkspaceContextMenu,
+}: {
+  workspaces: readonly WorkspaceRef[];
+  nestedSubProjects: readonly LogicalSubProject[];
+  shouldShowDiscovered: boolean;
+  scanPlacement: HostProjectRecord | null;
+  projectRefsByKey: ReadonlyMap<string, ProjectRef>;
+  hostsById: ReadonlyMap<string, PluginHostSummary>;
+  activeHostId: string | null;
+  view: PluginSidebarViewProps;
+  indentLevel: "sub" | "standalone";
+  indentOffset: number;
+  rowIndent: number;
+  collapsedSubProjects?: ReadonlySet<string>;
+  registeredPaths: ReadonlySet<string>;
+  registeredRemotes: ReadonlySet<string>;
+  expandedDiscoveredDirs: ReadonlySet<string>;
+  collapsedDiscoveredDirs: ReadonlySet<string>;
+  scanCache: SubReposCache;
+  workspaceSort: WorkspaceSortMode;
+  showBackground: boolean;
+  showEmptyProjects: boolean;
+  showHostBadge: boolean;
+  searchQuery: string;
+  hasQuery: boolean;
+  onToggleCollapse(projectId: string): void;
+  onToggleDiscoveredDir(dirPath: string, currentlyExpanded: boolean): void;
+  onCreate(placements: readonly HostProjectRecord[], label: string): void;
+  onCreateAtDiscoveredDir(target: DiscoveredDirTarget): void;
+  onOpenProjectContextMenu(
+    target: ProjectContextMenuTarget,
+    anchor: ContextMenuPosition | null,
+  ): void;
+  onOpenDiscoveredContextMenu(
+    target: DiscoveredDirTarget,
+    anchor: ContextMenuPosition | null,
+  ): void;
+  onOpenWorkspaceContextMenu(
+    ref: WorkspaceRef,
+    snapshot: WorkspaceMenuSnapshot,
+    anchor: ContextMenuPosition | null,
+  ): void;
+}) {
+  return (
+    <>
+      {workspaces.map((wsRef) => (
+        <WorkspaceRow
+          key={wsRef.key}
+          reference={wsRef}
+          view={view}
+          indent={rowIndent}
+          hostLabel={hostsById.get(wsRef.hostId)?.label ?? wsRef.hostId}
+          showHostBadge={showHostBadge}
+          onOpenContextMenu={onOpenWorkspaceContextMenu}
+        />
+      ))}
+      {nestedSubProjects.map((child) => (
+        <ProjectBranch
+          key={child.id}
+          project={child}
+          projectRefsByKey={projectRefsByKey}
+          hostsById={hostsById}
+          activeHostId={activeHostId}
+          view={view}
+          collapsed={hasQuery ? false : (collapsedSubProjects?.has(child.id) ?? false)}
+          indentLevel={indentLevel}
+          indentOffset={indentOffset + 14}
+          collapsedSubProjects={collapsedSubProjects}
+          extraRegisteredPaths={registeredPaths}
+          extraRegisteredRemotes={registeredRemotes}
+          expandedDiscoveredDirs={expandedDiscoveredDirs}
+          collapsedDiscoveredDirs={collapsedDiscoveredDirs}
+          scanCache={scanCache}
+          workspaceSort={workspaceSort}
+          showBackground={showBackground}
+          showEmptyProjects={showEmptyProjects}
+          showHostBadge={showHostBadge}
+          searchQuery={searchQuery}
+          onToggleCollapse={onToggleCollapse}
+          onToggleDiscoveredDir={onToggleDiscoveredDir}
+          onCreate={onCreate}
+          onCreateAtDiscoveredDir={onCreateAtDiscoveredDir}
+          onOpenProjectContextMenu={onOpenProjectContextMenu}
+          onOpenDiscoveredContextMenu={onOpenDiscoveredContextMenu}
+          onOpenWorkspaceContextMenu={onOpenWorkspaceContextMenu}
+        />
+      ))}
+      {shouldShowDiscovered && scanPlacement ? (
+        <DiscoveredDirList
+          rootPath={scanPlacement.rootPath}
+          parentKind={scanPlacement.kind}
+          hostId={scanPlacement.hostId}
+          hostLabel={scanPlacement.hostLabel}
+          indent={rowIndent}
+          searchQuery={searchQuery}
+          registeredPaths={registeredPaths}
+          registeredRemotes={registeredRemotes}
+          expandedDirs={expandedDiscoveredDirs}
+          collapsedDirs={collapsedDiscoveredDirs}
+          scanCache={scanCache}
+          view={view}
+          onToggleExpand={onToggleDiscoveredDir}
+          onCreateAtDir={onCreateAtDiscoveredDir}
+          onOpenContextMenu={onOpenDiscoveredContextMenu}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function buildBranchRegisteredSets(input: {
+  project: LogicalSubProject;
+  nestedSubProjects: readonly LogicalSubProject[];
+  extraRegisteredPaths?: ReadonlySet<string>;
+  extraRegisteredRemotes?: ReadonlySet<string>;
+}) {
+  const registeredPaths = buildNormalizedPathSet(input.project.placements.map((p) => p.rootPath));
+  if (input.extraRegisteredPaths) {
+    for (const p of input.extraRegisteredPaths) registeredPaths.add(p);
+  }
+  const registeredRemotes = new Set<string>();
+  if (input.extraRegisteredRemotes) {
+    for (const r of input.extraRegisteredRemotes) {
+      const normalized = extractRemoteKey(r);
+      if (normalized) registeredRemotes.add(normalized);
+    }
+  }
+  for (const child of input.nestedSubProjects) {
+    for (const p of buildNormalizedPathSet(child.placements.map((cp) => cp.rootPath))) {
+      registeredPaths.add(p);
+    }
+    const normalized = extractRemoteKey(child.remoteKey);
+    if (normalized) registeredRemotes.add(normalized);
+  }
+  return { registeredPaths, registeredRemotes };
+}
+
+function buildProjectBranchStyles(
+  theme: PluginSidebarViewProps["theme"],
+  compact: boolean,
+  leftPad: number,
+) {
+  const smFont = theme.fontSize?.sm ?? 12;
+  return {
+    headerStyle: [
+      styles.headerRow,
+      { minHeight: compact ? 34 : 26, paddingLeft: leftPad },
+    ],
+    titleStyle: {
+      color: theme.colors.foreground,
+      fontSize: smFont,
+      lineHeight: 16,
+      flexShrink: 1,
+    },
+    metaStyle: {
+      color: theme.colors.foregroundMuted,
+      fontSize: smFont - 1,
+    },
+  };
+}
+
+function buildProjectBranchHeaderData(
+  project: LogicalSubProject,
+  nestedSubProjects: readonly LogicalSubProject[],
+) {
+  const placementKeys = new Set<string>();
+  for (const p of project.placements) placementKeys.add(projectBindingKey(p.hostId, p.projectId));
+  const dotProjectKeys = new Set(placementKeys);
+  for (const child of nestedSubProjects) {
+    for (const p of child.placements) dotProjectKeys.add(projectBindingKey(p.hostId, p.projectId));
+  }
+  const uniqueHostCount = new Set(project.placements.map((p) => p.hostId)).size;
+  return { placementKeys, dotProjectKeys, uniqueHostCount };
 }
 
 export function ProjectBranch({
@@ -357,19 +626,10 @@ export function ProjectBranch({
   ): void;
 }) {
   const { t } = useTranslation(messages);
-  const placementKeys = useMemo(() => {
-    const set = new Set<string>();
-    for (const p of project.placements) set.add(projectBindingKey(p.hostId, p.projectId));
-    return set;
-  }, [project.placements]);
-  const dotProjectKeys = useMemo(() => {
-    if (nestedSubProjects.length === 0) return placementKeys;
-    const set = new Set(placementKeys);
-    for (const child of nestedSubProjects) {
-      for (const p of child.placements) set.add(projectBindingKey(p.hostId, p.projectId));
-    }
-    return set;
-  }, [nestedSubProjects, placementKeys]);
+  const { placementKeys, dotProjectKeys, uniqueHostCount } = useMemo(
+    () => buildProjectBranchHeaderData(project, nestedSubProjects),
+    [nestedSubProjects, project],
+  );
 
   const workspaces = useSortedProjectWorkspaces({
     placementKeys,
@@ -381,11 +641,6 @@ export function ProjectBranch({
   const primaryRef = useMemo(
     () => resolvePrimaryRef(project.placements, projectRefsByKey),
     [project.placements, projectRefsByKey],
-  );
-
-  const uniqueHostCount = useMemo(
-    () => new Set(project.placements.map((p) => p.hostId)).size,
-    [project.placements],
   );
 
   const scanPlacement = useMemo(
@@ -405,32 +660,16 @@ export function ProjectBranch({
     scanCache.ensureScan(scanPlacement.rootPath);
   }, [collapsed, scanCache, scanPlacement, searchQuery, shouldShowDiscovered]);
 
-  const registeredPaths = useMemo(() => {
-    const set = buildNormalizedPathSet(project.placements.map((p) => p.rootPath));
-    if (extraRegisteredPaths) {
-      for (const p of extraRegisteredPaths) set.add(p);
-    }
-    for (const child of nestedSubProjects) {
-      for (const p of buildNormalizedPathSet(child.placements.map((cp) => cp.rootPath))) {
-        set.add(p);
-      }
-    }
-    return set;
-  }, [extraRegisteredPaths, nestedSubProjects, project.placements]);
-  const registeredRemotes = useMemo(() => {
-    const set = new Set<string>();
-    if (extraRegisteredRemotes) {
-      for (const r of extraRegisteredRemotes) {
-        const normalized = extractRemoteKey(r);
-        if (normalized) set.add(normalized);
-      }
-    }
-    for (const child of nestedSubProjects) {
-      const normalized = extractRemoteKey(child.remoteKey);
-      if (normalized) set.add(normalized);
-    }
-    return set;
-  }, [extraRegisteredRemotes, nestedSubProjects]);
+  const { registeredPaths, registeredRemotes } = useMemo(
+    () =>
+      buildBranchRegisteredSets({
+        project,
+        nestedSubProjects,
+        extraRegisteredPaths,
+        extraRegisteredRemotes,
+      }),
+    [extraRegisteredPaths, extraRegisteredRemotes, nestedSubProjects, project],
+  );
 
   const hasDiscoveredChildren = useMemo(() => {
     if (!scanPlacement || !shouldShowDiscovered) return false;
@@ -460,69 +699,40 @@ export function ProjectBranch({
     () => onCreate(project.placements, project.displayName),
     [onCreate, project.displayName, project.placements],
   );
-  const handleLongPress = useCallback(() => {
-    onOpenProjectContextMenu(
-      {
-        label: project.displayName,
-        placements: project.placements,
-        isStandalone: indentLevel === "standalone",
-      },
-      null,
-    );
-  }, [indentLevel, onOpenProjectContextMenu, project.displayName, project.placements]);
-  const contextMenuProps = useMemo(
-    () =>
-      webContextMenuProps((pos) => {
-        onOpenProjectContextMenu(
-          {
-            label: project.displayName,
-            placements: project.placements,
-            isStandalone: indentLevel === "standalone",
-          },
-          pos,
-        );
-      }),
+  const openMenu = useCallback(
+    (pos: ContextMenuPosition | null) => {
+      onOpenProjectContextMenu(
+        {
+          label: project.displayName,
+          placements: project.placements,
+          isStandalone: indentLevel === "standalone",
+        },
+        pos,
+      );
+    },
     [indentLevel, onOpenProjectContextMenu, project.displayName, project.placements],
   );
+  const handleLongPress = useCallback(() => openMenu(null), [openMenu]);
+  const contextMenuProps = useMemo(() => webContextMenuProps(openMenu), [openMenu]);
 
   const leftPad = (indentLevel === "sub" ? 18 : 10) + indentOffset;
   const rowIndent = (indentLevel === "sub" ? 34 : 26) + indentOffset;
-
-  const headerStyle = useMemo(
-    () => [
-      styles.headerRow,
-      {
-        minHeight: view.layout.compact ? 34 : 26,
-        paddingLeft: leftPad,
-      },
-    ],
-    [leftPad, view.layout.compact],
-  );
-
-  const titleStyle = useMemo(
-    () => ({
-      color: view.theme.colors.foreground,
-      fontSize: view.theme.fontSize?.sm ?? 12,
-      lineHeight: 16,
-      flexShrink: 1,
-    }),
-    [view.theme.colors.foreground, view.theme.fontSize?.sm],
-  );
-
-  const metaStyle = useMemo(
-    () => ({
-      color: view.theme.colors.foregroundMuted,
-      fontSize: (view.theme.fontSize?.sm ?? 12) - 1,
-    }),
-    [view.theme.colors.foregroundMuted, view.theme.fontSize?.sm],
+  const { headerStyle, titleStyle, metaStyle } = useMemo(
+    () => buildProjectBranchStyles(view.theme, view.layout.compact, leftPad),
+    [leftPad, view.layout.compact, view.theme],
   );
 
   const hasQuery = searchQuery.trim().length > 0;
   const hasVisibleBranchChildren = hasDiscoveredChildren || nestedSubProjects.length > 0;
-  if (hasQuery && workspaces.length === 0 && !matchesNameQuery && !hasVisibleBranchChildren) {
-    return null;
-  }
-  if (!hasQuery && !showEmptyProjects && workspaces.length === 0 && !hasVisibleBranchChildren) {
+  if (
+    shouldHideProjectBranch({
+      hasQuery,
+      showEmptyProjects,
+      workspacesCount: workspaces.length,
+      matchesNameQuery,
+      hasVisibleBranchChildren,
+    })
+  ) {
     return null;
   }
 
@@ -572,71 +782,38 @@ export function ProjectBranch({
           <Icon name="Plus" size={13} color={view.theme.colors.foregroundMuted} />
         </Pressable>
       </View>
-      {!collapsed
-        ? workspaces.map((wsRef) => (
-            <WorkspaceRow
-              key={wsRef.key}
-              reference={wsRef}
-              view={view}
-              indent={rowIndent}
-              hostLabel={hostsById.get(wsRef.hostId)?.label ?? wsRef.hostId}
-              showHostBadge={showHostBadge}
-              onOpenContextMenu={onOpenWorkspaceContextMenu}
-            />
-          ))
-        : null}
-      {!collapsed
-        ? nestedSubProjects.map((child) => (
-            <ProjectBranch
-              key={child.id}
-              project={child}
-              projectRefsByKey={projectRefsByKey}
-              hostsById={hostsById}
-              activeHostId={activeHostId}
-              view={view}
-              collapsed={
-                hasQuery ? false : (collapsedSubProjects?.has(child.id) ?? false)
-              }
-              indentLevel={indentLevel}
-              indentOffset={indentOffset + 14}
-              collapsedSubProjects={collapsedSubProjects}
-              extraRegisteredPaths={registeredPaths}
-              extraRegisteredRemotes={registeredRemotes}
-              expandedDiscoveredDirs={expandedDiscoveredDirs}
-              collapsedDiscoveredDirs={collapsedDiscoveredDirs}
-              scanCache={scanCache}
-              workspaceSort={workspaceSort}
-              showBackground={showBackground}
-              showEmptyProjects={showEmptyProjects}
-              showHostBadge={showHostBadge}
-              searchQuery={searchQuery}
-              onToggleCollapse={onToggleCollapse}
-              onToggleDiscoveredDir={onToggleDiscoveredDir}
-              onCreate={onCreate}
-              onCreateAtDiscoveredDir={onCreateAtDiscoveredDir}
-              onOpenProjectContextMenu={onOpenProjectContextMenu}
-              onOpenDiscoveredContextMenu={onOpenDiscoveredContextMenu}
-              onOpenWorkspaceContextMenu={onOpenWorkspaceContextMenu}
-            />
-          ))
-        : null}
-      {!collapsed && shouldShowDiscovered && scanPlacement ? (
-        <DiscoveredDirList
-          rootPath={scanPlacement.rootPath}
-          parentKind={scanPlacement.kind}
-          hostId={scanPlacement.hostId}
-          hostLabel={scanPlacement.hostLabel}
-          indent={rowIndent}
-          searchQuery={searchQuery}
+      {!collapsed ? (
+        <ProjectBranchBody
+          workspaces={workspaces}
+          nestedSubProjects={nestedSubProjects}
+          shouldShowDiscovered={shouldShowDiscovered}
+          scanPlacement={scanPlacement}
+          projectRefsByKey={projectRefsByKey}
+          hostsById={hostsById}
+          activeHostId={activeHostId}
+          view={view}
+          indentLevel={indentLevel}
+          indentOffset={indentOffset}
+          rowIndent={rowIndent}
+          collapsedSubProjects={collapsedSubProjects}
           registeredPaths={registeredPaths}
           registeredRemotes={registeredRemotes}
-          expandedDirs={expandedDiscoveredDirs}
-          collapsedDirs={collapsedDiscoveredDirs}
+          expandedDiscoveredDirs={expandedDiscoveredDirs}
+          collapsedDiscoveredDirs={collapsedDiscoveredDirs}
           scanCache={scanCache}
-          view={view}
-          onToggleExpand={onToggleDiscoveredDir}
-          onCreateAtDir={onCreateAtDiscoveredDir}
-          onOpenContextMenu={onOpenDiscoveredContextMenu}
+          workspaceSort={workspaceSort}
+          showBackground={showBackground}
+          showEmptyProjects={showEmptyProjects}
+          showHostBadge={showHostBadge}
+          searchQuery={searchQuery}
+          hasQuery={hasQuery}
+          onToggleCollapse={onToggleCollapse}
+          onToggleDiscoveredDir={onToggleDiscoveredDir}
+          onCreate={onCreate}
+          onCreateAtDiscoveredDir={onCreateAtDiscoveredDir}
+          onOpenProjectContextMenu={onOpenProjectContextMenu}
+          onOpenDiscoveredContextMenu={onOpenDiscoveredContextMenu}
+          onOpenWorkspaceContextMenu={onOpenWorkspaceContextMenu}
         />
       ) : null}
     </View>
