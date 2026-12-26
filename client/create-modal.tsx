@@ -277,6 +277,7 @@ function CreateModalHostList({
 function CreateModalSubProjectRow({
   sub,
   activeHostId,
+  scanCache,
   projectRefsByKey,
   theme,
   cardStyle,
@@ -287,6 +288,7 @@ function CreateModalSubProjectRow({
 }: {
   sub: LogicalCollection["subProjects"][number];
   activeHostId: string | null;
+  scanCache: SubReposCache;
   projectRefsByKey: ReadonlyMap<string, ProjectRef>;
   theme: PluginSidebarViewProps["theme"];
   cardStyle: object;
@@ -297,7 +299,7 @@ function CreateModalSubProjectRow({
 }) {
   const { t } = useTranslation(messages);
   const onlinePlacements = sub.placements.filter((p) => p.isHostOnline);
-  const primaryOnline = pickScanPlacement(onlinePlacements, activeHostId);
+  const primaryOnline = pickScanPlacement(onlinePlacements, activeHostId, scanCache);
   const ref = onlinePlacements[0]
     ? projectRefsByKey.get(projectBindingKey(onlinePlacements[0].hostId, onlinePlacements[0].projectId))
     : null;
@@ -352,6 +354,7 @@ function CreateModalTargetSection({
   visibleSubProjects,
   creatingPath,
   activeHostId,
+  scanCache,
   projectRefsByKey,
   theme,
   sectionStyle,
@@ -368,6 +371,7 @@ function CreateModalTargetSection({
   visibleSubProjects: LogicalCollection["subProjects"];
   creatingPath: string | null;
   activeHostId: string | null;
+  scanCache: SubReposCache;
   projectRefsByKey: ReadonlyMap<string, ProjectRef>;
   theme: PluginSidebarViewProps["theme"];
   sectionStyle: object;
@@ -441,6 +445,7 @@ function CreateModalTargetSection({
                 key={sub.id}
                 sub={sub}
                 activeHostId={activeHostId}
+                scanCache={scanCache}
                 projectRefsByKey={projectRefsByKey}
                 theme={theme}
                 cardStyle={cardStyle}
@@ -594,6 +599,7 @@ function DiscoveredRepoRow({
 function CreateModalDiscoveredSection({
   activeScanEntry,
   activeScanFrame,
+  remotePluginHostLabel,
   discoveredGitRepos,
   visibleSubProjectsCount,
   isAtCollectionRoot,
@@ -610,6 +616,7 @@ function CreateModalDiscoveredSection({
 }: {
   activeScanEntry: ReturnType<SubReposCache["getScan"]>;
   activeScanFrame: DrillFrame;
+  remotePluginHostLabel: string | null;
   discoveredGitRepos: readonly ScannedSubRepo[];
   visibleSubProjectsCount: number;
   isAtCollectionRoot: boolean;
@@ -625,6 +632,16 @@ function CreateModalDiscoveredSection({
   onDrillInto(frame: DrillFrame): void;
 }) {
   const { t } = useTranslation(messages);
+  if (remotePluginHostLabel) {
+    return (
+      <Text style={[subStyle, styles.statusText]}>
+        {t("create.scanRemoteHostHint", {
+          host: activeScanFrame.hostLabel,
+          pluginHost: remotePluginHostLabel,
+        })}
+      </Text>
+    );
+  }
   return (
     <>
       {activeScanEntry?.status === "loading" ? (
@@ -711,6 +728,14 @@ function resolveActiveHostStep(
   if (target.kind !== "placements" || drillStackLength > 0) return null;
   const onlinePlacements = target.placements.filter((p) => p.isHostOnline);
   return onlinePlacements.length > 1 ? { label: target.label, placements: onlinePlacements } : null;
+}
+
+function resolveRemotePluginHostLabel(
+  scanCache: Pick<SubReposCache, "pluginHostId" | "pluginHostLabel">,
+  hostId: string,
+): string | null {
+  if (!scanCache.pluginHostId || hostId === scanCache.pluginHostId) return null;
+  return scanCache.pluginHostLabel ?? scanCache.pluginHostId;
 }
 
 function buildCreateModalStyles(theme: PluginSidebarViewProps["theme"]) {
@@ -954,6 +979,7 @@ function CreateModalBody({
             visibleSubProjects={visibleSubProjects}
             creatingPath={creatingPath}
             activeHostId={activeHostId}
+            scanCache={scanCache}
             projectRefsByKey={projectRefsByKey}
             theme={view.theme}
             sectionStyle={modalStyles.sectionStyle}
@@ -969,6 +995,7 @@ function CreateModalBody({
           <CreateModalDiscoveredSection
             activeScanEntry={activeScanEntry}
             activeScanFrame={activeScanFrame}
+            remotePluginHostLabel={resolveRemotePluginHostLabel(scanCache, activeScanFrame.hostId)}
             discoveredGitRepos={discoveredGitRepos}
             visibleSubProjectsCount={visibleSubProjects.length}
             isAtCollectionRoot={isAtCollectionRoot}

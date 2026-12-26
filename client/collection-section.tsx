@@ -268,8 +268,8 @@ export function CollectionSection({
   );
 
   const scanPlacement = useMemo(
-    () => pickScanPlacement(collection.topLevelPlacements, activeHostId),
-    [activeHostId, collection.topLevelPlacements],
+    () => pickScanPlacement(collection.topLevelPlacements, activeHostId, scanCache),
+    [activeHostId, collection.topLevelPlacements, scanCache],
   );
   const rootScanErrorHostId = resolveRootScanErrorHostId(scanPlacement, scanCache);
   const registeredPaths = useMemo(

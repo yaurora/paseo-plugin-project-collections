@@ -103,6 +103,39 @@ export function formatScanError(rawError: string | undefined): {
   return { message: stripped, isMissing };
 }
 
+export function selectScanPlacement<
+  T extends { hostId: string; rootPath: string; isHostOnline: boolean },
+>(
+  placements: readonly T[],
+  activeHostId: string | null,
+  options?: {
+    pluginHostId?: string | null;
+    isErrored?: (hostId: string, rootPath: string) => boolean;
+  },
+): T | null {
+  if (placements.length === 0) return null;
+  const pluginHostId = options?.pluginHostId ?? null;
+  const hasOnlinePluginHost =
+    pluginHostId !== null &&
+    placements.some((p) => p.isHostOnline && p.hostId === pluginHostId);
+  const primaryHost = hasOnlinePluginHost
+    ? pluginHostId
+    : (placements.find((p) => p.isHostOnline && p.hostId === activeHostId)?.hostId ??
+      placements.find((p) => p.isHostOnline)?.hostId ??
+      placements[0]!.hostId);
+  const sameHostOnline = placements.filter((p) => p.isHostOnline && p.hostId === primaryHost);
+  if (sameHostOnline.length > 0) {
+    if (options?.isErrored) {
+      const nonErrored = sameHostOnline.find(
+        (p) => !options.isErrored!(p.hostId, p.rootPath),
+      );
+      if (nonErrored) return nonErrored;
+    }
+    return sameHostOnline[0]!;
+  }
+  return placements[0] ?? null;
+}
+
 export function getParentDirPath(rawPath: string): string {
   const trimmed = rawPath.replace(/[\\/]+$/u, "");
   const index = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));

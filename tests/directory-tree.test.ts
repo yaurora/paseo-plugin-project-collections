@@ -11,6 +11,7 @@ import {
   isDiscoveredDirExpandedByDefault,
   isIgnoredDirName,
   resolveWorkspaceDisplayLabel,
+  selectScanPlacement,
   shouldAutoScanInSidebar,
   sortSubRepos,
 } from "../shared/directory-tree";
@@ -177,6 +178,29 @@ describe("directory-tree helpers", () => {
       isMissing: false,
     });
     expect(formatScanError(undefined)).toEqual({ message: "", isMissing: false });
+  });
+
+  it("prefers plugin host placement over activeHostId and skips errored same-host paths", () => {
+    const placements = [
+      { hostId: "remote", rootPath: "/Users/deven/repos/agentmesh", isHostOnline: true },
+      { hostId: "local", rootPath: "/Users/yang/repos/PerfectBuddy", isHostOnline: true },
+      { hostId: "local", rootPath: "/Users/yang/repos/PerfectChina/perfect-buddy", isHostOnline: true },
+    ];
+    expect(selectScanPlacement(placements, "remote", { pluginHostId: "local" })?.rootPath).toBe(
+      "/Users/yang/repos/PerfectBuddy",
+    );
+    expect(
+      selectScanPlacement(placements, "remote", {
+        pluginHostId: "local",
+        isErrored: (_h, p) => p === "/Users/yang/repos/PerfectBuddy",
+      })?.rootPath,
+    ).toBe("/Users/yang/repos/PerfectChina/perfect-buddy");
+    expect(
+      selectScanPlacement(placements, "remote", {
+        pluginHostId: "local",
+        isErrored: () => true,
+      })?.rootPath,
+    ).toBe("/Users/yang/repos/PerfectBuddy");
   });
 
   it("keys directory scan cache by hostId and normalized path without collisions", () => {

@@ -34,7 +34,9 @@
     "settingsUnavailable": "Host collection settings unavailable; showing auto-detected view.",
     "projectKeysUnavailable": "Failed to fetch project fingerprints from {{hosts}}; cross-host grouping may be incomplete.",
     "scanFailedHint": "Could not scan {{host}} subdirectories (scanning runs on the plugin host).",
+    "scanMissingLocalHint": "Directory not found on {{host}} (moved or deleted):",
     "scanMissingHint": "Directory not found on the plugin host (moved/deleted, or on {{host}}):",
+    "scanRemoteCollectionHint": "Unregistered repos on {{host}} are not scanned (plugin runs on {{pluginHost}}).",
     "scanRetryA11y": "Retry scanning {{name}}",
     "pinnedSection": "PINNED",
     "standaloneSection": "STANDALONE PROJECTS",
@@ -125,6 +127,7 @@
     "gitRepositories": "GIT REPOSITORIES",
     "scanning": "Scanning subdirectories…",
     "scanFailed": "Could not scan subdirectories on {{host}} (scanning runs on the plugin host): {{error}}",
+    "scanRemoteHostHint": "Directory scanning is unavailable for {{host}} (plugin runs on {{pluginHost}}).",
     "refreshScanA11y": "Refresh directory scan",
     "browseInsideA11y": "Browse inside {{name}}",
     "noMatches": "No matching repositories."

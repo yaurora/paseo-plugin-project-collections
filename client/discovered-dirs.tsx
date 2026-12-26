@@ -26,9 +26,52 @@ export interface DiscoveredDirTarget {
   hasChildren: boolean;
 }
 
+function RemoteScanNotice({
+  hostLabel,
+  pluginHostLabel,
+  indent,
+  theme,
+}: {
+  hostLabel: string;
+  pluginHostLabel: string;
+  indent: number;
+  theme: PluginSidebarViewProps["theme"];
+}) {
+  const { t } = useTranslation(messages);
+  const fontSize = Math.max(10, (theme.fontSize?.sm ?? 12) - 1);
+  return (
+    <View
+      style={[
+        styles.errorBox,
+        {
+          marginLeft: indent,
+          backgroundColor: theme.colors.surface1,
+          borderColor: theme.colors.border,
+        },
+      ]}
+    >
+      <View style={styles.errorIcon}>
+        <Icon name="Info" size={12} color={theme.colors.foregroundMuted} />
+      </View>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize, lineHeight: 15, flex: 1 }}>
+        {t("sidebar.scanRemoteCollectionHint", {
+          host: hostLabel,
+          pluginHost: pluginHostLabel,
+        })}
+      </Text>
+    </View>
+  );
+}
+
+function resolveScanHintKey(isMissing: boolean, isKnownLocalHost: boolean) {
+  if (!isMissing) return "sidebar.scanFailedHint" as const;
+  return isKnownLocalHost ? ("sidebar.scanMissingLocalHint" as const) : ("sidebar.scanMissingHint" as const);
+}
+
 function ScanErrorRow({
   rootPath,
   hostLabel,
+  isKnownLocalHost,
   error,
   indent,
   theme,
@@ -36,6 +79,7 @@ function ScanErrorRow({
 }: {
   rootPath: string;
   hostLabel: string;
+  isKnownLocalHost: boolean;
   error?: string;
   indent: number;
   theme: PluginSidebarViewProps["theme"];
@@ -45,7 +89,7 @@ function ScanErrorRow({
   const fontSize = Math.max(10, (theme.fontSize?.sm ?? 12) - 1);
   const label = getPathBasename(rootPath) || rootPath;
   const { message, isMissing } = formatScanError(error);
-  const hintKey = isMissing ? "sidebar.scanMissingHint" : "sidebar.scanFailedHint";
+  const hintKey = resolveScanHintKey(isMissing, isKnownLocalHost);
   return (
     <Pressable
       accessibilityRole="button"
@@ -174,6 +218,21 @@ export function DiscoveredDirList({
     void scanCache.refreshScan(hostId, rootPath);
   }, [hostId, rootPath, scanCache]);
 
+  const isRemoteHost = Boolean(scanCache.pluginHostId && hostId !== scanCache.pluginHostId);
+  if (isRemoteHost) {
+    if (isCollectionRoot && !suppressScanError) {
+      return (
+        <RemoteScanNotice
+          hostLabel={hostLabel}
+          pluginHostLabel={scanCache.pluginHostLabel ?? scanCache.pluginHostId!}
+          indent={indent}
+          theme={view.theme}
+        />
+      );
+    }
+    return null;
+  }
+
   if (!entry || entry.status === "loading") {
     return null;
   }
@@ -183,6 +242,7 @@ export function DiscoveredDirList({
       <ScanErrorRow
         rootPath={rootPath}
         hostLabel={hostLabel}
+        isKnownLocalHost={Boolean(scanCache.pluginHostId && hostId === scanCache.pluginHostId)}
         error={entry.error}
         indent={indent}
         theme={view.theme}
