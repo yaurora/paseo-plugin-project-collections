@@ -33,6 +33,7 @@
     "newCollectionA11y": "New collection",
     "settingsUnavailable": "Host collection settings unavailable; showing auto-detected view.",
     "projectKeysUnavailable": "Failed to fetch project fingerprints from {{hosts}}; cross-host grouping may be incomplete.",
+    "pluginHostUnavailable": "Could not identify the plugin host; directory scanning may target the wrong host. Click to retry.",
     "scanFailedHint": "Could not scan {{host}} subdirectories (scanning runs on the plugin host).",
     "scanMissingLocalHint": "Directory not found on {{host}} (moved or deleted):",
     "scanMissingHint": "Directory not found on the plugin host (moved/deleted, or on {{host}}):",

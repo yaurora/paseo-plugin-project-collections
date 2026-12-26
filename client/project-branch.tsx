@@ -551,7 +551,6 @@ function buildProjectBranchStyles(
 }
 
 function resolveHasVisibleBranchChildren(input: {
-  collapsed: boolean;
   shouldShowDiscovered: boolean;
   scanPlacement: HostProjectRecord | null;
   scanCache: SubReposCache;
@@ -561,7 +560,6 @@ function resolveHasVisibleBranchChildren(input: {
   suppressScanErrorHostId?: string | null;
 }): boolean {
   const {
-    collapsed,
     shouldShowDiscovered,
     scanPlacement,
     scanCache,
@@ -578,7 +576,7 @@ function resolveHasVisibleBranchChildren(input: {
     const suppressed = Boolean(
       suppressScanErrorHostId && scanPlacement.hostId === suppressScanErrorHostId,
     );
-    return !collapsed && !suppressed;
+    return !suppressed;
   }
   if (scanEntry.status !== "ready") return false;
   return (
@@ -724,7 +722,6 @@ export function ProjectBranch({
   const hasVisibleBranchChildren = useMemo(
     () =>
       resolveHasVisibleBranchChildren({
-        collapsed,
         shouldShowDiscovered,
         scanPlacement,
         scanCache,
@@ -734,7 +731,6 @@ export function ProjectBranch({
         suppressScanErrorHostId,
       }),
     [
-      collapsed,
       nestedSubProjects.length,
       registeredPaths,
       registeredRemotes,

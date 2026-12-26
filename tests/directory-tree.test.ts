@@ -173,6 +173,12 @@ describe("directory-tree helpers", () => {
       message: "ENOENT: no such file or directory, stat '/Users/yang/repos/PerfectBuddy'",
       isMissing: true,
     });
+    expect(
+      formatScanError("Request failed: EPERM: denied code=handler_error requestType=plugin.rpc.invoke.request"),
+    ).toEqual({
+      message: "EPERM: denied",
+      isMissing: false,
+    });
     expect(formatScanError("Request failed: EACCES: permission denied")).toEqual({
       message: "EACCES: permission denied",
       isMissing: false,
@@ -186,6 +192,7 @@ describe("directory-tree helpers", () => {
       { hostId: "local", rootPath: "/Users/yang/repos/PerfectBuddy", isHostOnline: true },
       { hostId: "local", rootPath: "/Users/yang/repos/PerfectChina/perfect-buddy", isHostOnline: true },
     ];
+    expect(selectScanPlacement([], "remote", { pluginHostId: "local" })).toBeNull();
     expect(selectScanPlacement(placements, "remote", { pluginHostId: "local" })?.rootPath).toBe(
       "/Users/yang/repos/PerfectBuddy",
     );
@@ -201,6 +208,36 @@ describe("directory-tree helpers", () => {
         isErrored: () => true,
       })?.rootPath,
     ).toBe("/Users/yang/repos/PerfectBuddy");
+    expect(
+      selectScanPlacement(
+        [
+          { hostId: "local", rootPath: "/local", isHostOnline: false },
+          { hostId: "remote", rootPath: "/remote", isHostOnline: true },
+        ],
+        "remote",
+        { pluginHostId: "local" },
+      )?.rootPath,
+    ).toBe("/remote");
+    expect(
+      selectScanPlacement(
+        [
+          { hostId: "other", rootPath: "/other", isHostOnline: true },
+          { hostId: "remote", rootPath: "/remote", isHostOnline: true },
+        ],
+        "remote",
+        { pluginHostId: null, isErrored: (h) => h === "remote" },
+      )?.rootPath,
+    ).toBe("/remote");
+    expect(
+      selectScanPlacement(
+        [
+          { hostId: "a", rootPath: "/a", isHostOnline: false },
+          { hostId: "b", rootPath: "/b", isHostOnline: false },
+        ],
+        "b",
+        { pluginHostId: "b" },
+      )?.rootPath,
+    ).toBe("/a");
   });
 
   it("keys directory scan cache by hostId and normalized path without collisions", () => {

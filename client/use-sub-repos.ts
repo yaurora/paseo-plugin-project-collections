@@ -26,7 +26,7 @@ export interface DirectoryScanEntry {
 export interface SubReposCache {
   pluginHostId: string | null;
   pluginHostLabel: string | null;
-  pluginHostResolved: boolean;
+  pluginHostError: string | null;
   getScan(hostId: string, rootPath: string): DirectoryScanEntry | null;
   ensureScan(hostId: string, rootPath: string): void;
   refreshScan(hostId: string, rootPath: string): Promise<ScannedSubRepo[] | null>;
@@ -37,6 +37,7 @@ interface PluginHostIdentity {
   resolved: boolean;
   serverId: string | null;
   label: string | null;
+  error: string | null;
 }
 
 function shouldSkipScan(
@@ -53,39 +54,83 @@ function shouldSkipScan(
   return { skip: inFlight.has(key), cached: null };
 }
 
-export function useSubReposCache(): SubReposCache {
+async function fetchPluginHostIdentity(
+  paseo: ReturnType<typeof usePaseo>,
+): Promise<PluginHostIdentity> {
+  try {
+    const directory = await paseo.hosts.list();
+    const serverId = directory.self?.serverId ?? null;
+    if (!serverId) {
+      const message = "Host directory response did not include self.serverId";
+      console.warn("[project-collections] Failed to resolve plugin host identity:", message);
+      return { resolved: true, serverId: null, label: null, error: message };
+    }
+    return {
+      resolved: true,
+      serverId,
+      label: directory.self?.label ?? null,
+      error: null,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[project-collections] Failed to resolve plugin host identity:", message);
+    return { resolved: true, serverId: null, label: null, error: message };
+  }
+}
+
+function usePluginHostIdentity(): {
+  pluginHost: PluginHostIdentity;
+  refreshPluginHost(): void;
+} {
   const paseo = usePaseo();
-  const scanSubRepos = useRpc(scanSubReposRpc);
   const [pluginHost, setPluginHost] = useState<PluginHostIdentity>({
     resolved: false,
     serverId: null,
     label: null,
+    error: null,
   });
+  const reqSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const seq = ++reqSeqRef.current;
+    void (async () => {
+      const next = await fetchPluginHostIdentity(paseo);
+      if (mountedRef.current && seq === reqSeqRef.current) {
+        setPluginHost(next);
+      }
+    })();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [paseo]);
+
+  const refreshPluginHost = useCallback(() => {
+    const seq = ++reqSeqRef.current;
+    setPluginHost((current) =>
+      current.serverId === null
+        ? { resolved: false, serverId: null, label: null, error: null }
+        : { ...current, error: null },
+    );
+    void (async () => {
+      const next = await fetchPluginHostIdentity(paseo);
+      if (mountedRef.current && seq === reqSeqRef.current) {
+        setPluginHost(next);
+      }
+    })();
+  }, [paseo]);
+
+  return { pluginHost, refreshPluginHost };
+}
+
+export function useSubReposCache(): SubReposCache {
+  const scanSubRepos = useRpc(scanSubReposRpc);
+  const { pluginHost, refreshPluginHost } = usePluginHostIdentity();
   const [entries, setEntries] = useState<Readonly<Record<string, DirectoryScanEntry>>>({});
   const cacheRef = useRef<Readonly<Record<string, DirectoryScanEntry>>>({});
   const inFlightRef = useRef<Set<string>>(new Set());
   const generationRef = useRef(0);
-
-  useEffect(() => {
-    let disposed = false;
-    void (async () => {
-      try {
-        const directory = await paseo.hosts.list();
-        if (disposed) return;
-        setPluginHost({
-          resolved: true,
-          serverId: directory.self?.serverId ?? null,
-          label: directory.self?.label ?? null,
-        });
-      } catch {
-        if (disposed) return;
-        setPluginHost({ resolved: true, serverId: null, label: null });
-      }
-    })();
-    return () => {
-      disposed = true;
-    };
-  }, [paseo]);
 
   const canScanHost = useCallback(
     (hostId: string): boolean => {
@@ -163,18 +208,19 @@ export function useSubReposCache(): SubReposCache {
     inFlightRef.current.clear();
     cacheRef.current = {};
     setEntries({});
-  }, []);
+    refreshPluginHost();
+  }, [refreshPluginHost]);
 
   return useMemo(
     () => ({
       pluginHostId: pluginHost.serverId,
       pluginHostLabel: pluginHost.label,
-      pluginHostResolved: pluginHost.resolved,
+      pluginHostError: pluginHost.error,
       getScan,
       ensureScan,
       refreshScan,
       clearAll,
     }),
-    [clearAll, ensureScan, getScan, pluginHost.label, pluginHost.resolved, pluginHost.serverId, refreshScan],
+    [clearAll, ensureScan, getScan, pluginHost.error, pluginHost.label, pluginHost.serverId, refreshScan],
   );
 }

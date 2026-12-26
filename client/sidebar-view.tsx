@@ -364,6 +364,7 @@ function resolveExportMeta(
 function SidebarNoticeBoxes({
   settingsStatus,
   failedHostLabels,
+  pluginHostError,
   theme,
   mutedStyle,
   t,
@@ -371,6 +372,7 @@ function SidebarNoticeBoxes({
 }: {
   settingsStatus: string;
   failedHostLabels: readonly string[];
+  pluginHostError: string | null;
   theme: PluginSidebarViewProps["theme"];
   mutedStyle: { color: string; fontSize: number };
   t: ContextMenuBuildActions["t"];
@@ -404,6 +406,21 @@ function SidebarNoticeBoxes({
           <Text style={[mutedStyle, { flex: 1 }]}>
             {t("sidebar.projectKeysUnavailable", { hosts: failedHostLabels.join(", ") })}
           </Text>
+          <Icon name="RefreshCw" size={12} color={theme.colors.foregroundMuted} />
+        </Pressable>
+      ) : null}
+      {pluginHostError ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("sidebar.refreshA11y")}
+          onPress={onRefresh}
+          style={[
+            styles.noticeBox,
+            { backgroundColor: theme.colors.surface1, borderColor: theme.colors.statusWarning },
+          ]}
+        >
+          <Icon name="AlertCircle" size={14} color={theme.colors.statusWarning} />
+          <Text style={[mutedStyle, { flex: 1 }]}>{t("sidebar.pluginHostUnavailable")}</Text>
           <Icon name="RefreshCw" size={12} color={theme.colors.foregroundMuted} />
         </Pressable>
       ) : null}
@@ -1392,6 +1409,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
         <SidebarNoticeBoxes
           settingsStatus={hostSettings.status}
           failedHostLabels={failedHostLabels}
+          pluginHostError={scanCache.pluginHostError}
           theme={view.theme}
           mutedStyle={mutedStyle}
           t={t}

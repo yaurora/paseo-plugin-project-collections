@@ -596,9 +596,25 @@ function DiscoveredRepoRow({
   );
 }
 
+function resolveCreateScanErrorText(
+  t: TranslateFn,
+  hostLabel: string,
+  rawError: string | undefined,
+  isKnownLocalHost: boolean,
+): string {
+  const { message, isMissing } = formatScanError(rawError);
+  if (isMissing) {
+    const hintKey = isKnownLocalHost ? "sidebar.scanMissingLocalHint" : "sidebar.scanMissingHint";
+    const hint = t(hintKey, { host: hostLabel });
+    return message ? `${hint} ${message}` : hint;
+  }
+  return t("create.scanFailed", { host: hostLabel, error: message });
+}
+
 function CreateModalDiscoveredSection({
   activeScanEntry,
   activeScanFrame,
+  isKnownLocalHost,
   remotePluginHostLabel,
   discoveredGitRepos,
   visibleSubProjectsCount,
@@ -616,6 +632,7 @@ function CreateModalDiscoveredSection({
 }: {
   activeScanEntry: ReturnType<SubReposCache["getScan"]>;
   activeScanFrame: DrillFrame;
+  isKnownLocalHost: boolean;
   remotePluginHostLabel: string | null;
   discoveredGitRepos: readonly ScannedSubRepo[];
   visibleSubProjectsCount: number;
@@ -649,10 +666,12 @@ function CreateModalDiscoveredSection({
       ) : activeScanEntry?.status === "error" ? (
         <View style={styles.statusRow}>
           <Text style={[subStyle, { flex: 1 }]}>
-            {t("create.scanFailed", {
-              host: activeScanFrame.hostLabel,
-              error: formatScanError(activeScanEntry.error).message,
-            })}
+            {resolveCreateScanErrorText(
+              t,
+              activeScanFrame.hostLabel,
+              activeScanEntry.error,
+              isKnownLocalHost,
+            )}
           </Text>
           <Pressable accessibilityRole="button" onPress={onRefreshScan}>
             <Icon name="RefreshCw" size={13} color={theme.colors.foregroundMuted} />
@@ -995,6 +1014,9 @@ function CreateModalBody({
           <CreateModalDiscoveredSection
             activeScanEntry={activeScanEntry}
             activeScanFrame={activeScanFrame}
+            isKnownLocalHost={Boolean(
+              scanCache.pluginHostId && activeScanFrame.hostId === scanCache.pluginHostId,
+            )}
             remotePluginHostLabel={resolveRemotePluginHostLabel(scanCache, activeScanFrame.hostId)}
             discoveredGitRepos={discoveredGitRepos}
             visibleSubProjectsCount={visibleSubProjects.length}
