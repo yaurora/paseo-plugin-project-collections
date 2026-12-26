@@ -1216,7 +1216,9 @@ export function MoveProjectToCollectionModal({
       setBusy(true);
       const remote = extractRemoteKey(target.project.projectKey);
       const matchesProject = (key: string) =>
-        key === projectKey || key === bindingKey || (remote !== null && key === remote);
+        key === projectKey ||
+        key === bindingKey ||
+        (remote !== null && (key === remote || extractRemoteKey(key) === remote));
 
       let nextCollections: CollectionConfigEntry[] = settings.values.collections.map((entry) => ({
         ...entry,

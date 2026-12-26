@@ -31,8 +31,82 @@ import { pickScanPlacement, type SubReposCache } from "./use-sub-repos";
 import { webContextMenuProps, type ContextMenuPosition } from "./web";
 import type { WorkspaceMenuSnapshot } from "./workspace-row";
 
+function placementEnclosingLength(
+  candidate: LogicalSubProject,
+  potentialParent: LogicalSubProject,
+): number {
+  let bestLen = -1;
+  for (const cp of candidate.placements) {
+    for (const pp of potentialParent.placements) {
+      if (cp.hostId !== pp.hostId) continue;
+      if (!isStrictParentPath(pp.rootPath, cp.rootPath)) continue;
+      const len = normalizePathForContainment(pp.rootPath).length;
+      if (len > bestLen) bestLen = len;
+    }
+  }
+  return bestLen;
+}
+
+function findDeepestParentSubProject(
+  candidate: LogicalSubProject,
+  subs: readonly LogicalSubProject[],
+): LogicalSubProject | null {
+  let bestParent: LogicalSubProject | null = null;
+  let bestLen = -1;
+  for (const potentialParent of subs) {
+    if (potentialParent.id === candidate.id) continue;
+    const len = placementEnclosingLength(candidate, potentialParent);
+    if (len > bestLen) {
+      bestLen = len;
+      bestParent = potentialParent;
+    }
+  }
+  return bestParent;
+}
+
+function groupSubProjectsByHierarchy(
+  subs: readonly LogicalSubProject[],
+  hasUmbrellaRoot: boolean,
+): {
+  primarySubProjects: LogicalSubProject[];
+  foldedTopLevelPlacements: HostProjectRecord[];
+  nestedByParentId: Map<string, LogicalSubProject[]>;
+} {
+  const nested = new Map<string, LogicalSubProject[]>();
+  const childIds = new Set<string>();
+
+  for (const candidate of subs) {
+    const bestParent = findDeepestParentSubProject(candidate, subs);
+    if (!bestParent) continue;
+    childIds.add(candidate.id);
+    const bucket = nested.get(bestParent.id);
+    if (bucket) bucket.push(candidate);
+    else nested.set(bestParent.id, [candidate]);
+  }
+
+  const primary: LogicalSubProject[] = [];
+  const foldedPlacements: HostProjectRecord[] = [];
+  for (const sub of subs) {
+    if (childIds.has(sub.id)) continue;
+    const isGit = sub.placements.some((p) => p.kind === "git");
+    const hasNested = (nested.get(sub.id)?.length ?? 0) > 0;
+    if (!isGit && !hasNested && hasUmbrellaRoot) {
+      foldedPlacements.push(...sub.placements);
+    } else {
+      primary.push(sub);
+    }
+  }
+
+  return {
+    primarySubProjects: primary,
+    foldedTopLevelPlacements: foldedPlacements,
+    nestedByParentId: nested,
+  };
+}
+
 export function CollectionSection({
   collection,
+  displayLabel,
   projectRefsByKey,
   hostsById,
   activeHostId,
@@ -63,6 +137,7 @@ export function CollectionSection({
   onOpenWorkspaceContextMenu,
 }: {
   collection: LogicalCollection;
+  displayLabel?: string;
   projectRefsByKey: ReadonlyMap<string, ProjectRef>;
   hostsById: ReadonlyMap<string, PluginHostSummary>;
   activeHostId: string | null;
@@ -204,59 +279,10 @@ export function CollectionSection({
   // (e.g. PaseoTools -> agentmesh) instead of listing them as flat siblings.
   // Plain non-git leaf subdirectories inside an umbrella collection (e.g. docs/)
   // are not shown as peer projects; any existing workspaces fold into Top-level.
-  const { primarySubProjects, foldedTopLevelPlacements, nestedByParentId } = useMemo(() => {
-    const nested = new Map<string, LogicalSubProject[]>();
-    const childIds = new Set<string>();
-    const subs = collection.subProjects;
-
-    for (const candidate of subs) {
-      let bestParent: LogicalSubProject | null = null;
-      let bestLen = -1;
-      for (const potentialParent of subs) {
-        if (potentialParent.id === candidate.id) continue;
-        for (const cp of candidate.placements) {
-          for (const pp of potentialParent.placements) {
-            if (cp.hostId !== pp.hostId) continue;
-            if (!isStrictParentPath(pp.rootPath, cp.rootPath)) continue;
-            const len = normalizePathForContainment(pp.rootPath).length;
-            if (len > bestLen) {
-              bestLen = len;
-              bestParent = potentialParent;
-            }
-          }
-        }
-      }
-      if (bestParent) {
-        childIds.add(candidate.id);
-        const bucket = nested.get(bestParent.id);
-        if (bucket) {
-          bucket.push(candidate);
-        } else {
-          nested.set(bestParent.id, [candidate]);
-        }
-      }
-    }
-
-    const roots = subs.filter((sub) => !childIds.has(sub.id));
-    const hasUmbrellaRoot = collection.topLevelPlacements.length > 0;
-    const primary: LogicalSubProject[] = [];
-    const foldedPlacements: HostProjectRecord[] = [];
-    for (const sub of roots) {
-      const isGit = sub.placements.some((p) => p.kind === "git");
-      const hasNested = (nested.get(sub.id)?.length ?? 0) > 0;
-      if (!isGit && !hasNested && hasUmbrellaRoot) {
-        foldedPlacements.push(...sub.placements);
-      } else {
-        primary.push(sub);
-      }
-    }
-
-    return {
-      primarySubProjects: primary,
-      foldedTopLevelPlacements: foldedPlacements,
-      nestedByParentId: nested,
-    };
-  }, [collection.subProjects, collection.topLevelPlacements.length]);
+  const { primarySubProjects, foldedTopLevelPlacements, nestedByParentId } = useMemo(
+    () => groupSubProjectsByHierarchy(collection.subProjects, collection.topLevelPlacements.length > 0),
+    [collection.subProjects, collection.topLevelPlacements.length],
+  );
 
   const hasSearch = searchQuery.trim().length > 0;
   const subQuery = useMemo(() => {
@@ -286,7 +312,7 @@ export function CollectionSection({
           />
           <Icon name={collection.icon || "FolderKanban"} size={14} color={iconColor} />
           <Text numberOfLines={1} style={titleStyle}>
-            {collection.displayName}
+            {displayLabel ?? collection.displayName}
           </Text>
           {hostCount > 1 ? <Text style={countStyle}>· {hostCount}h</Text> : null}
           {collapsed ? (

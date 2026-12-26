@@ -25,7 +25,7 @@ Select the view under Settings, Sidebar, Sidebar view, Project Collections, or t
 - `umbrella.export_session_file` writes exported Markdown or JSON session transcripts to a chosen directory on the daemon host.
 - `umbrella.read_project_config` and `umbrella.write_project_config` read and atomically write `<project>/paseo.json` with `mtimeMs` and `size` conflict detection covering `worktree`, `scripts`, and `metadataGeneration`.
 - The `agent.open.before` hook and `collection_create_session` tool create workspaces and agents only inside Git sub-repositories belonging to the caller's current collection root.
-- Untitled workspaces whose default name matches the project or directory name display their branch name or a muted placeholder instead of repeating the folder name.
+- Untitled workspaces whose default name matches the project or directory name fall back to their first titled agent's title, then their branch name, and finally a muted placeholder tagged with timestamp and short workspace ID.
 - No data is sent to external services.
 
 ## Known limits

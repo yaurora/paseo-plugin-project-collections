@@ -100,7 +100,18 @@ export function isStrictParentPath(parentPath: string, childPath: string): boole
 export function extractRemoteKey(projectKey: string | null | undefined): string | null {
   if (!projectKey) return null;
   const trimmed = projectKey.trim();
-  return trimmed.startsWith("remote:") ? trimmed : null;
+  if (!trimmed.toLowerCase().startsWith("remote:")) return null;
+  return trimmed.toLowerCase();
+}
+
+function normalizeKeySet(keys: readonly string[]): Set<string> {
+  const set = new Set<string>();
+  for (const raw of keys) {
+    const remote = extractRemoteKey(raw);
+    if (remote) set.add(remote);
+    else if (raw) set.add(raw);
+  }
+  return set;
 }
 
 export function aggregateIndicator(
@@ -213,30 +224,114 @@ interface CollectionDraft {
   hostIds: Set<string>;
 }
 
-export function buildProjectCollections(input: {
-  projects: readonly HostProjectRecord[];
-  config: CollectionsConfigValues;
-}): AggregatedSidebarTree {
-  const { projects, config } = input;
-  const excludedAutoRootKeys = new Set(config.excludedAutoRootKeys);
+function findDeepestAncestor(
+  candidate: HostProjectRecord,
+  hostProjects: readonly HostProjectRecord[],
+  explicitRootBindingKeys: ReadonlySet<string>,
+  excludedAutoRootKeys: ReadonlySet<string>,
+): HostProjectRecord | null {
+  let deepestParent: HostProjectRecord | null = null;
+  let deepestLength = -1;
 
-  // Index explicit root bindings for Pass 1 so empty explicit umbrella roots still form umbrellas.
-  const explicitRootBindingKeys = new Set<string>();
-  for (const entry of config.collections) {
-    for (const binding of entry.rootBindings) {
-      explicitRootBindingKeys.add(projectBindingKey(binding.hostId, binding.projectId));
+  for (const potentialParent of hostProjects) {
+    if (potentialParent === candidate) continue;
+    const parentKey = projectBindingKey(potentialParent.hostId, potentialParent.projectId);
+    const isExplicitRoot = explicitRootBindingKeys.has(parentKey);
+    if (!isExplicitRoot && isExcludedByEntry(potentialParent, excludedAutoRootKeys)) continue;
+    if (!isStrictParentPath(potentialParent.rootPath, candidate.rootPath)) continue;
+
+    const normalizedLength = normalizePathForContainment(potentialParent.rootPath).length;
+    if (normalizedLength > deepestLength) {
+      deepestLength = normalizedLength;
+      deepestParent = potentialParent;
     }
   }
+  return deepestParent;
+}
 
-  // Pass 1: Host-local umbrella detection using deepest strict ancestor path.
+function collectChildRemoteSet(children: readonly HostProjectRecord[]): Set<string> {
+  const childRemoteSet = new Set<string>();
+  for (const child of children) {
+    const remote = extractRemoteKey(child.projectKey);
+    if (remote) childRemoteSet.add(remote);
+  }
+  return childRemoteSet;
+}
+
+function detectSingleHostUmbrellas(
+  hostProjects: readonly HostProjectRecord[],
+  explicitRootBindingKeys: ReadonlySet<string>,
+  excludedAutoRootKeys: ReadonlySet<string>,
+  umbrellaRootKeys: Set<string>,
+  umbrellaChildKeys: Set<string>,
+): HostUmbrella[] {
+  const byBindingKey = new Map<string, HostProjectRecord>();
+  const rawParentByChild = new Map<string, HostProjectRecord>();
+  const hostParentKeys = new Set<string>();
+
+  for (const project of hostProjects) {
+    const key = projectBindingKey(project.hostId, project.projectId);
+    byBindingKey.set(key, project);
+    if (explicitRootBindingKeys.has(key)) hostParentKeys.add(key);
+  }
+
+  for (const candidate of hostProjects) {
+    const deepestParent = findDeepestAncestor(
+      candidate,
+      hostProjects,
+      explicitRootBindingKeys,
+      excludedAutoRootKeys,
+    );
+    if (!deepestParent) continue;
+    rawParentByChild.set(projectBindingKey(candidate.hostId, candidate.projectId), deepestParent);
+    hostParentKeys.add(projectBindingKey(deepestParent.hostId, deepestParent.projectId));
+  }
+
+  // Do not list an umbrella root as a leaf child of an enclosing directory (e.g. /repos vs /repos/suite).
+  const childrenByParentKey = new Map<string, HostProjectRecord[]>();
+  for (const candidate of hostProjects) {
+    const candidateKey = projectBindingKey(candidate.hostId, candidate.projectId);
+    if (hostParentKeys.has(candidateKey)) continue;
+    const deepestParent = rawParentByChild.get(candidateKey);
+    if (!deepestParent) continue;
+    const parentKey = projectBindingKey(deepestParent.hostId, deepestParent.projectId);
+    const bucket = childrenByParentKey.get(parentKey) ?? [];
+    bucket.push(candidate);
+    childrenByParentKey.set(parentKey, bucket);
+    umbrellaChildKeys.add(candidateKey);
+  }
+
+  const hostUmbrellas: HostUmbrella[] = [];
+  for (const parentKey of hostParentKeys) {
+    const parent = byBindingKey.get(parentKey);
+    if (!parent) continue;
+    const children = childrenByParentKey.get(parentKey) ?? [];
+    if (children.length === 0 && !explicitRootBindingKeys.has(parentKey)) continue;
+    umbrellaRootKeys.add(parentKey);
+    hostUmbrellas.push({
+      parent,
+      parentBindingKey: parentKey,
+      children,
+      childRemoteSet: collectChildRemoteSet(children),
+    });
+  }
+  return hostUmbrellas;
+}
+
+function detectHostUmbrellas(
+  projects: readonly HostProjectRecord[],
+  explicitRootBindingKeys: ReadonlySet<string>,
+  excludedAutoRootKeys: ReadonlySet<string>,
+): {
+  umbrellas: HostUmbrella[];
+  umbrellaRootKeys: Set<string>;
+  umbrellaChildKeys: Set<string>;
+} {
   const projectsByHost = new Map<string, HostProjectRecord[]>();
   for (const project of projects) {
     const list = projectsByHost.get(project.hostId);
-    if (list) {
-      list.push(project);
-    } else {
-      projectsByHost.set(project.hostId, [project]);
-    }
+    if (list) list.push(project);
+    else projectsByHost.set(project.hostId, [project]);
   }
 
   const umbrellas: HostUmbrella[] = [];
@@ -244,89 +339,15 @@ export function buildProjectCollections(input: {
   const umbrellaChildKeys = new Set<string>();
 
   for (const hostProjects of projectsByHost.values()) {
-    const childrenByParentKey = new Map<string, HostProjectRecord[]>();
-    const byBindingKey = new Map<string, HostProjectRecord>();
-    for (const project of hostProjects) {
-      byBindingKey.set(projectBindingKey(project.hostId, project.projectId), project);
-    }
-
-    const rawParentByChild = new Map<string, HostProjectRecord>();
-    for (const candidate of hostProjects) {
-      const candidateKey = projectBindingKey(candidate.hostId, candidate.projectId);
-      let deepestParent: HostProjectRecord | null = null;
-      let deepestLength = -1;
-
-      for (const potentialParent of hostProjects) {
-        if (potentialParent === candidate) continue;
-        const parentKey = projectBindingKey(potentialParent.hostId, potentialParent.projectId);
-        const isExplicitRoot = explicitRootBindingKeys.has(parentKey);
-        if (!isExplicitRoot && excludedAutoRootKeys.has(parentKey)) continue;
-        if (
-          !isExplicitRoot &&
-          potentialParent.projectKey &&
-          excludedAutoRootKeys.has(potentialParent.projectKey)
-        ) {
-          continue;
-        }
-        if (!isStrictParentPath(potentialParent.rootPath, candidate.rootPath)) continue;
-
-        const normalizedLength = normalizePathForContainment(potentialParent.rootPath).length;
-        if (normalizedLength > deepestLength) {
-          deepestLength = normalizedLength;
-          deepestParent = potentialParent;
-        }
-      }
-
-      if (deepestParent) {
-        rawParentByChild.set(candidateKey, deepestParent);
-      }
-    }
-
-    // Do not list an umbrella root as a leaf child of an enclosing directory (e.g. /repos vs /repos/suite).
-    const detectedParentKeys = new Set<string>();
-    for (const parent of rawParentByChild.values()) {
-      detectedParentKeys.add(projectBindingKey(parent.hostId, parent.projectId));
-    }
-    const hostParentKeys = new Set<string>(detectedParentKeys);
-    for (const bindingKey of byBindingKey.keys()) {
-      if (explicitRootBindingKeys.has(bindingKey)) {
-        hostParentKeys.add(bindingKey);
-      }
-    }
-
-    for (const candidate of hostProjects) {
-      const candidateKey = projectBindingKey(candidate.hostId, candidate.projectId);
-      if (hostParentKeys.has(candidateKey)) continue;
-      const deepestParent = rawParentByChild.get(candidateKey);
-      if (!deepestParent) continue;
-      const parentKey = projectBindingKey(deepestParent.hostId, deepestParent.projectId);
-      const bucket = childrenByParentKey.get(parentKey);
-      if (bucket) {
-        bucket.push(candidate);
-      } else {
-        childrenByParentKey.set(parentKey, [candidate]);
-      }
-      umbrellaChildKeys.add(candidateKey);
-    }
-
-    for (const parentKey of hostParentKeys) {
-      const parent = byBindingKey.get(parentKey);
-      if (!parent) continue;
-      const children = childrenByParentKey.get(parentKey) ?? [];
-      if (children.length === 0 && !explicitRootBindingKeys.has(parentKey)) continue;
-      const childRemoteSet = new Set<string>();
-      for (const child of children) {
-        const remote = extractRemoteKey(child.projectKey);
-        if (remote) childRemoteSet.add(remote);
-      }
-      umbrellaRootKeys.add(parentKey);
-      umbrellas.push({
-        parent,
-        parentBindingKey: parentKey,
-        children,
-        childRemoteSet,
-      });
-    }
+    umbrellas.push(
+      ...detectSingleHostUmbrellas(
+        hostProjects,
+        explicitRootBindingKeys,
+        excludedAutoRootKeys,
+        umbrellaRootKeys,
+        umbrellaChildKeys,
+      ),
+    );
   }
 
   umbrellas.sort(
@@ -335,62 +356,102 @@ export function buildProjectCollections(input: {
       compareText(left.parent.hostId, right.parent.hostId) ||
       compareText(left.parent.projectId, right.parent.projectId),
   );
+  return { umbrellas, umbrellaRootKeys, umbrellaChildKeys };
+}
 
-  // Pass 2: Explicit collections from host config.
-  const collectionDrafts: CollectionDraft[] = [];
-  const consumedUmbrellaKeys = new Set<string>();
-  const explicitlyAssignedProjectKeys = new Set<string>();
-  const umbrellaByParentKey = new Map<string, HostUmbrella>();
-  for (const umbrella of umbrellas) {
-    umbrellaByParentKey.set(umbrella.parentBindingKey, umbrella);
-  }
+function attachUmbrella(
+  draft: CollectionDraft,
+  umbrella: HostUmbrella,
+  consumedUmbrellaKeys: Set<string>,
+  explicitlyAssignedProjectKeys: Set<string>,
+  asMember: boolean,
+): void {
+  draft.hostIds.add(umbrella.parent.hostId);
+  consumedUmbrellaKeys.add(umbrella.parentBindingKey);
+  explicitlyAssignedProjectKeys.add(umbrella.parentBindingKey);
 
-  function attachUmbrella(draft: CollectionDraft, umbrella: HostUmbrella): void {
-    draft.topLevelPlacements.push(umbrella.parent);
-    draft.hostIds.add(umbrella.parent.hostId);
-    consumedUmbrellaKeys.add(umbrella.parentBindingKey);
-    explicitlyAssignedProjectKeys.add(umbrella.parentBindingKey);
-
-    for (const child of umbrella.children) {
-      const remote = extractRemoteKey(child.projectKey);
-      if (remote) draft.childRemoteKeys.add(remote);
-      if (isExcludedByEntry(child, draft.excludedKeys)) {
-        continue;
-      }
-      draft.memberProjects.push(child);
-      explicitlyAssignedProjectKeys.add(projectBindingKey(child.hostId, child.projectId));
-    }
-  }
-
-  function attachUmbrellaAsMember(draft: CollectionDraft, umbrella: HostUmbrella): void {
-    draft.hostIds.add(umbrella.parent.hostId);
-    consumedUmbrellaKeys.add(umbrella.parentBindingKey);
-    explicitlyAssignedProjectKeys.add(umbrella.parentBindingKey);
-
+  if (asMember) {
     const parentRemote = extractRemoteKey(umbrella.parent.projectKey);
     if (parentRemote) draft.childRemoteKeys.add(parentRemote);
     if (!isExcludedByEntry(umbrella.parent, draft.excludedKeys)) {
       draft.memberProjects.push(umbrella.parent);
     }
-
-    for (const child of umbrella.children) {
-      const remote = extractRemoteKey(child.projectKey);
-      if (remote) draft.childRemoteKeys.add(remote);
-      if (isExcludedByEntry(child, draft.excludedKeys)) {
-        continue;
-      }
-      draft.memberProjects.push(child);
-      explicitlyAssignedProjectKeys.add(projectBindingKey(child.hostId, child.projectId));
-    }
+  } else {
+    draft.topLevelPlacements.push(umbrella.parent);
   }
 
+  for (const child of umbrella.children) {
+    const remote = extractRemoteKey(child.projectKey);
+    if (remote) draft.childRemoteKeys.add(remote);
+    if (isExcludedByEntry(child, draft.excludedKeys)) continue;
+    draft.memberProjects.push(child);
+    explicitlyAssignedProjectKeys.add(projectBindingKey(child.hostId, child.projectId));
+  }
+}
+
+function attachExtraProjects(input: {
+  draft: CollectionDraft;
+  extraKeys: ReadonlySet<string>;
+  projects: readonly HostProjectRecord[];
+  umbrellaByParentKey: ReadonlyMap<string, HostUmbrella>;
+  consumedUmbrellaKeys: Set<string>;
+  explicitlyAssignedProjectKeys: Set<string>;
+}): void {
+  const {
+    draft,
+    extraKeys,
+    projects,
+    umbrellaByParentKey,
+    consumedUmbrellaKeys,
+    explicitlyAssignedProjectKeys,
+  } = input;
+  if (extraKeys.size === 0) return;
+
+  const topLevelKeys = new Set(
+    draft.topLevelPlacements.map((p) => projectBindingKey(p.hostId, p.projectId)),
+  );
+  for (const project of projects) {
+    const pKey = projectBindingKey(project.hostId, project.projectId);
+    if (topLevelKeys.has(pKey)) continue;
+    if (isExcludedByEntry(project, draft.excludedKeys)) continue;
+    if (!matchesAnyKey(project, extraKeys)) continue;
+    const matchedUmbrella = umbrellaByParentKey.get(pKey);
+    if (matchedUmbrella && !consumedUmbrellaKeys.has(pKey)) {
+      // Consume the host-local umbrella as a member so its child repos stay inside
+      // this collection instead of spawning a duplicate auto-detected collection.
+      attachUmbrella(draft, matchedUmbrella, consumedUmbrellaKeys, explicitlyAssignedProjectKeys, true);
+      continue;
+    }
+    draft.memberProjects.push(project);
+    const remote = extractRemoteKey(project.projectKey);
+    if (remote) draft.childRemoteKeys.add(remote);
+    explicitlyAssignedProjectKeys.add(pKey);
+  }
+}
+
+function buildExplicitCollectionDrafts(input: {
+  config: CollectionsConfigValues;
+  projects: readonly HostProjectRecord[];
+  umbrellas: readonly HostUmbrella[];
+  consumedUmbrellaKeys: Set<string>;
+  explicitlyAssignedProjectKeys: Set<string>;
+}): CollectionDraft[] {
+  const { config, projects, umbrellas, consumedUmbrellaKeys, explicitlyAssignedProjectKeys } = input;
+  const umbrellaByParentKey = new Map<string, HostUmbrella>();
+  for (const umbrella of umbrellas) {
+    umbrellaByParentKey.set(umbrella.parentBindingKey, umbrella);
+  }
+
+  const drafts: CollectionDraft[] = [];
   for (const entry of config.collections) {
     const bindingSet = new Set(
       entry.rootBindings.map((b) => projectBindingKey(b.hostId, b.projectId)),
     );
-    const configuredRemotes = new Set(
-      entry.childRemoteKeys.map((k) => k.trim()).filter((k) => k.startsWith("remote:")),
-    );
+    const configuredRemotes = new Set<string>();
+    for (const key of entry.childRemoteKeys) {
+      const remote = extractRemoteKey(key);
+      if (remote) configuredRemotes.add(remote);
+    }
     const draft: CollectionDraft = {
       id: entry.id,
       configId: entry.id,
@@ -401,21 +462,14 @@ export function buildProjectCollections(input: {
       config: entry,
       topLevelPlacements: [],
       memberProjects: [],
-      childRemoteKeys: new Set(configuredRemotes),
-      excludedKeys: new Set(entry.excludedProjectKeys),
+      childRemoteKeys: configuredRemotes,
+      excludedKeys: normalizeKeySet(entry.excludedProjectKeys),
       hostIds: new Set(),
     };
 
-    // Match explicit root bindings first. When a single host binds >1 project
-    // (e.g. a legacy multi-project collection), render them as separate sub-projects
-    // instead of flattening their workspaces under one Top-level section.
-    const matchedRootUmbrellas: HostUmbrella[] = [];
-    for (const umbrella of umbrellas) {
-      if (consumedUmbrellaKeys.has(umbrella.parentBindingKey)) continue;
-      if (bindingSet.has(umbrella.parentBindingKey)) {
-        matchedRootUmbrellas.push(umbrella);
-      }
-    }
+    const matchedRootUmbrellas = umbrellas.filter(
+      (u) => !consumedUmbrellaKeys.has(u.parentBindingKey) && bindingSet.has(u.parentBindingKey),
+    );
     const rootCountByHost = new Map<string, number>();
     for (const umbrella of matchedRootUmbrellas) {
       rootCountByHost.set(
@@ -424,11 +478,8 @@ export function buildProjectCollections(input: {
       );
     }
     for (const umbrella of matchedRootUmbrellas) {
-      if ((rootCountByHost.get(umbrella.parent.hostId) ?? 0) > 1) {
-        attachUmbrellaAsMember(draft, umbrella);
-      } else {
-        attachUmbrella(draft, umbrella);
-      }
+      const asMember = (rootCountByHost.get(umbrella.parent.hostId) ?? 0) > 1;
+      attachUmbrella(draft, umbrella, consumedUmbrellaKeys, explicitlyAssignedProjectKeys, asMember);
     }
 
     // Match remaining umbrellas from other hosts by child remote fingerprint overlap.
@@ -436,74 +487,69 @@ export function buildProjectCollections(input: {
       if (consumedUmbrellaKeys.has(umbrella.parentBindingKey)) continue;
       if (draft.hostIds.has(umbrella.parent.hostId)) continue;
       if (remoteOverlapRatio(umbrella.childRemoteSet, draft.childRemoteKeys) >= 0.5) {
-        attachUmbrella(draft, umbrella);
+        attachUmbrella(draft, umbrella, consumedUmbrellaKeys, explicitlyAssignedProjectKeys, false);
       }
     }
 
-    // Attach explicit extra projects.
-    const extraKeys = new Set(entry.extraProjectKeys);
-    if (extraKeys.size > 0) {
-      const topLevelKeys = new Set(
-        draft.topLevelPlacements.map((p) => projectBindingKey(p.hostId, p.projectId)),
-      );
-      for (const project of projects) {
-        const pKey = projectBindingKey(project.hostId, project.projectId);
-        if (topLevelKeys.has(pKey)) continue;
-        if (isExcludedByEntry(project, draft.excludedKeys)) continue;
-        if (!matchesAnyKey(project, extraKeys)) continue;
-        const matchedUmbrella = umbrellaByParentKey.get(pKey);
-        if (matchedUmbrella && !consumedUmbrellaKeys.has(pKey)) {
-          // Consume the host-local umbrella as a member so its child repos stay inside
-          // this collection instead of spawning a duplicate auto-detected collection.
-          attachUmbrellaAsMember(draft, matchedUmbrella);
-          continue;
-        }
-        draft.memberProjects.push(project);
-        const remote = extractRemoteKey(project.projectKey);
-        if (remote) draft.childRemoteKeys.add(remote);
-        explicitlyAssignedProjectKeys.add(pKey);
-      }
-    }
-
-    collectionDrafts.push(draft);
+    attachExtraProjects({
+      draft,
+      extraKeys: normalizeKeySet(entry.extraProjectKeys),
+      projects,
+      umbrellaByParentKey,
+      consumedUmbrellaKeys,
+      explicitlyAssignedProjectKeys,
+    });
+    drafts.push(draft);
   }
+  return drafts;
+}
 
-  // Pass 3: Auto cross-machine clustering of remaining host-local umbrellas.
+function buildAutoCollectionClusters(input: {
+  umbrellas: readonly HostUmbrella[];
+  consumedUmbrellaKeys: Set<string>;
+  explicitlyAssignedProjectKeys: Set<string>;
+}): CollectionDraft[] {
+  const { umbrellas, consumedUmbrellaKeys, explicitlyAssignedProjectKeys } = input;
   const autoClusters: CollectionDraft[] = [];
+
   for (const umbrella of umbrellas) {
     if (consumedUmbrellaKeys.has(umbrella.parentBindingKey)) continue;
-
-    let matchedCluster: CollectionDraft | null = null;
-    if (umbrella.childRemoteSet.size > 0) {
-      for (const cluster of autoClusters) {
-        if (cluster.hostIds.has(umbrella.parent.hostId)) continue;
-        if (remoteOverlapRatio(umbrella.childRemoteSet, cluster.childRemoteKeys) >= 0.5) {
-          matchedCluster = cluster;
-          break;
-        }
-      }
-    }
+    const matchedCluster =
+      umbrella.childRemoteSet.size > 0
+        ? autoClusters.find(
+            (cluster) =>
+              !cluster.hostIds.has(umbrella.parent.hostId) &&
+              remoteOverlapRatio(umbrella.childRemoteSet, cluster.childRemoteKeys) >= 0.5,
+          ) ?? null
+        : null;
 
     if (matchedCluster) {
-      attachUmbrella(matchedCluster, umbrella);
-    } else {
-      const draft: CollectionDraft = {
-        id: `pending:${umbrella.parentBindingKey}`,
-        configId: null,
-        isExplicit: false,
-        displayName: umbrella.parent.displayName,
-        icon: "FolderKanban",
-        color: null,
-        config: null,
-        topLevelPlacements: [],
-        memberProjects: [],
-        childRemoteKeys: new Set(),
-        excludedKeys: new Set(),
-        hostIds: new Set(),
-      };
-      attachUmbrella(draft, umbrella);
-      autoClusters.push(draft);
+      attachUmbrella(
+        matchedCluster,
+        umbrella,
+        consumedUmbrellaKeys,
+        explicitlyAssignedProjectKeys,
+        false,
+      );
+      continue;
     }
+
+    const draft: CollectionDraft = {
+      id: `pending:${umbrella.parentBindingKey}`,
+      configId: null,
+      isExplicit: false,
+      displayName: umbrella.parent.displayName,
+      icon: "FolderKanban",
+      color: null,
+      config: null,
+      topLevelPlacements: [],
+      memberProjects: [],
+      childRemoteKeys: new Set(),
+      excludedKeys: new Set(),
+      hostIds: new Set(),
+    };
+    attachUmbrella(draft, umbrella, consumedUmbrellaKeys, explicitlyAssignedProjectKeys, false);
+    autoClusters.push(draft);
   }
 
   for (const cluster of autoClusters) {
@@ -512,14 +558,21 @@ export function buildProjectCollections(input: {
       cluster.id = `auto:${sortedRemotes.join("|")}`;
     } else {
       const firstRoot = cluster.topLevelPlacements[0];
-      cluster.id = firstRoot
-        ? `local:${firstRoot.hostId}:${firstRoot.projectId}`
-        : cluster.id;
+      cluster.id = firstRoot ? `local:${firstRoot.hostId}:${firstRoot.projectId}` : cluster.id;
     }
-    collectionDrafts.push(cluster);
   }
+  return autoClusters;
+}
 
-  // Pass 4: Attach unassigned remote-only sub-repos to matching logical collections.
+function attachRemoteSubRepos(input: {
+  projects: readonly HostProjectRecord[];
+  drafts: readonly CollectionDraft[];
+  umbrellaRootKeys: ReadonlySet<string>;
+  umbrellaChildKeys: ReadonlySet<string>;
+  explicitlyAssignedProjectKeys: ReadonlySet<string>;
+}): Set<string> {
+  const { projects, drafts, umbrellaRootKeys, umbrellaChildKeys, explicitlyAssignedProjectKeys } =
+    input;
   const attachedByRemoteKeys = new Set<string>();
   for (const project of projects) {
     const pKey = projectBindingKey(project.hostId, project.projectId);
@@ -529,20 +582,65 @@ export function buildProjectCollections(input: {
     const remoteKey = extractRemoteKey(project.projectKey);
     if (!remoteKey) continue;
 
-    for (const draft of collectionDrafts) {
+    for (const draft of drafts) {
       if (!draft.childRemoteKeys.has(remoteKey)) continue;
       if (isExcludedByEntry(project, draft.excludedKeys)) continue;
       draft.memberProjects.push(project);
       attachedByRemoteKeys.add(pKey);
     }
   }
+  return attachedByRemoteKeys;
+}
 
-  // Pass 5: Build final logical collections & standalone projects.
+export function buildProjectCollections(input: {
+  projects: readonly HostProjectRecord[];
+  config: CollectionsConfigValues;
+}): AggregatedSidebarTree {
+  const { projects, config } = input;
+  const excludedAutoRootKeys = normalizeKeySet(config.excludedAutoRootKeys);
+
+  // Index explicit root bindings for Pass 1 so empty explicit umbrella roots still form umbrellas.
+  const explicitRootBindingKeys = new Set<string>();
+  for (const entry of config.collections) {
+    for (const binding of entry.rootBindings) {
+      explicitRootBindingKeys.add(projectBindingKey(binding.hostId, binding.projectId));
+    }
+  }
+
+  const { umbrellas, umbrellaRootKeys, umbrellaChildKeys } = detectHostUmbrellas(
+    projects,
+    explicitRootBindingKeys,
+    excludedAutoRootKeys,
+  );
+  const consumedUmbrellaKeys = new Set<string>();
+  const explicitlyAssignedProjectKeys = new Set<string>();
+
+  const explicitDrafts = buildExplicitCollectionDrafts({
+    config,
+    projects,
+    umbrellas,
+    consumedUmbrellaKeys,
+    explicitlyAssignedProjectKeys,
+  });
+  const autoClusters = buildAutoCollectionClusters({
+    umbrellas,
+    consumedUmbrellaKeys,
+    explicitlyAssignedProjectKeys,
+  });
+  const collectionDrafts = [...explicitDrafts, ...autoClusters];
+
+  const attachedByRemoteKeys = attachRemoteSubRepos({
+    projects,
+    drafts: collectionDrafts,
+    umbrellaRootKeys,
+    umbrellaChildKeys,
+    explicitlyAssignedProjectKeys,
+  });
+
   const assignedKeys = new Set<string>([
     ...explicitlyAssignedProjectKeys,
     ...attachedByRemoteKeys,
   ]);
-
   const collections: LogicalCollection[] = collectionDrafts.map((draft) => ({
     id: draft.id,
     configId: draft.configId,
@@ -561,4 +659,45 @@ export function buildProjectCollections(input: {
   const standaloneProjects = mergeProjectsByFingerprint(remainingProjects);
 
   return { collections, standaloneProjects };
+}
+
+/**
+ * Computes display labels for collections, appending the single host label only when
+ * two or more collections share the same case-insensitive name.
+ */
+export function buildCollectionDisplayLabels(
+  collections: readonly LogicalCollection[],
+): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const collection of collections) {
+    const normalized = collection.displayName.trim().toLowerCase();
+    counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
+  }
+
+  const labels = new Map<string, string>();
+  for (const collection of collections) {
+    const normalized = collection.displayName.trim().toLowerCase();
+    if ((counts.get(normalized) ?? 0) <= 1) {
+      labels.set(collection.id, collection.displayName);
+      continue;
+    }
+
+    const hostsById = new Map<string, string>();
+    for (const p of collection.topLevelPlacements) {
+      if (!hostsById.has(p.hostId)) hostsById.set(p.hostId, p.hostLabel);
+    }
+    for (const sub of collection.subProjects) {
+      for (const p of sub.placements) {
+        if (!hostsById.has(p.hostId)) hostsById.set(p.hostId, p.hostLabel);
+      }
+    }
+
+    if (hostsById.size === 1) {
+      const onlyHostLabel = hostsById.values().next().value!;
+      labels.set(collection.id, `${collection.displayName} · ${onlyHostLabel}`);
+    } else {
+      labels.set(collection.id, collection.displayName);
+    }
+  }
+  return labels;
 }

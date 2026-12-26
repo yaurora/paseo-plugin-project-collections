@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
+  useAgent,
+  useAgents,
   usePaseo,
   useTranslation,
   useWorkspace,
   useWorkspaces,
+  type AgentRef,
   type PluginSidebarViewProps,
   type WorkspaceRef,
 } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { resolveWorkspaceDisplayLabel } from "../shared/directory-tree";
+import {
+  formatWorkspaceFallbackTag,
+  resolveWorkspaceDisplayLabel,
+} from "../shared/directory-tree";
 import { messages } from "./messages";
 import { StatusDot } from "./status-dot";
 import { webContextMenuProps, type ContextMenuPosition } from "./web";
@@ -36,6 +42,43 @@ export interface WorkspaceRowProps {
   ): void;
 }
 
+function FirstAgentTitleReader({
+  reference,
+  onTitle,
+}: {
+  reference: AgentRef;
+  onTitle(title: string | null): void;
+}) {
+  const title = useAgent(reference, (agent) => agent.title?.trim() || null);
+  useEffect(() => {
+    onTitle(title ?? null);
+  }, [onTitle, title]);
+  return null;
+}
+
+function WorkspaceAgentTitleBridge({
+  workspaceKey,
+  onTitle,
+}: {
+  workspaceKey: string;
+  onTitle(title: string | null): void;
+}) {
+  const agentRefs = useAgents({
+    where: (agent) =>
+      !agent.background &&
+      agent.workspace.key === workspaceKey &&
+      Boolean(agent.title?.trim()),
+    orderBy: (a, b) => a.createdAt.localeCompare(b.createdAt),
+  });
+  const firstRef = agentRefs[0] ?? null;
+
+  useEffect(() => {
+    if (!firstRef) onTitle(null);
+  }, [firstRef, onTitle]);
+
+  return firstRef ? <FirstAgentTitleReader reference={firstRef} onTitle={onTitle} /> : null;
+}
+
 export function WorkspaceRow({
   reference,
   view,
@@ -47,6 +90,8 @@ export function WorkspaceRow({
 }: WorkspaceRowProps) {
   const { t } = useTranslation(messages);
   const workspace = useWorkspace(reference, (item) => ({
+    id: item.id,
+    createdAt: item.createdAt,
     title: item.title,
     name: item.name,
     indicator: item.indicator,
@@ -57,6 +102,20 @@ export function WorkspaceRow({
     labels: item.labels,
     projectDisplayName: item.projectDisplayName,
   }));
+  const [agentFallback, setAgentFallback] = useState<{ key: string; title: string | null }>({
+    key: "",
+    title: null,
+  });
+  const handleAgentTitle = useCallback(
+    (title: string | null) => {
+      setAgentFallback((current) =>
+        current.key === reference.key && current.title === title
+          ? current
+          : { key: reference.key, title },
+      );
+    },
+    [reference.key],
+  );
 
   const isActive = view.active.workspace?.key === reference.key;
   const open = useCallback(
@@ -64,7 +123,7 @@ export function WorkspaceRow({
     [reference, view.navigation],
   );
 
-  const display = useMemo(
+  const baseDisplay = useMemo(
     () =>
       workspace
         ? resolveWorkspaceDisplayLabel({
@@ -77,9 +136,27 @@ export function WorkspaceRow({
         : { label: "", isUntitledFallback: false },
     [workspace],
   );
-  const label = display.isUntitledFallback && !workspace?.branch
-    ? t("common.untitledSession")
-    : display.label;
+  const agentTitle =
+    baseDisplay.isUntitledFallback && agentFallback.key === reference.key
+      ? agentFallback.title
+      : null;
+  const display = useMemo(
+    () =>
+      workspace
+        ? resolveWorkspaceDisplayLabel({
+            title: workspace.title,
+            name: workspace.name,
+            projectDisplayName: workspace.projectDisplayName,
+            directory: workspace.directory,
+            branch: workspace.branch,
+            agentTitle,
+          })
+        : { label: "", isUntitledFallback: false },
+    [agentTitle, workspace],
+  );
+  const isBareUntitled = display.isUntitledFallback && !workspace?.branch && !agentTitle;
+  const label = isBareUntitled ? t("common.untitledSession") : display.label;
+  const isMutedTitle = display.isUntitledFallback && !agentTitle;
   const rawTitle = workspace?.title?.trim() ?? "";
   const isPinned = Boolean(workspace?.pinnedAt);
   const directory = workspace?.directory ?? "";
@@ -128,7 +205,7 @@ export function WorkspaceRow({
 
   const titleStyle = useMemo(
     () => ({
-      color: display.isUntitledFallback
+      color: isMutedTitle
         ? view.theme.colors.foregroundMuted
         : view.theme.colors.foreground,
       fontSize: view.theme.fontSize?.sm ?? 12,
@@ -136,7 +213,7 @@ export function WorkspaceRow({
       flexShrink: 1,
     }),
     [
-      display.isUntitledFallback,
+      isMutedTitle,
       view.theme.colors.foreground,
       view.theme.colors.foregroundMuted,
       view.theme.fontSize?.sm,
@@ -173,6 +250,13 @@ export function WorkspaceRow({
   if (workspace.branch && workspace.branch !== display.label) {
     metaParts.push(workspace.branch);
   }
+  if (isBareUntitled) {
+    const fallbackTag = formatWorkspaceFallbackTag({
+      createdAt: workspace.createdAt,
+      id: workspace.id,
+    });
+    if (fallbackTag) metaParts.push(fallbackTag);
+  }
   if (workspace.indicator !== "done" && workspace.indicatorLabel) {
     metaParts.push(workspace.indicatorLabel);
   }
@@ -180,6 +264,9 @@ export function WorkspaceRow({
 
   return (
     <View style={containerStyle} {...contextMenuProps}>
+      {baseDisplay.isUntitledFallback ? (
+        <WorkspaceAgentTitleBridge workspaceKey={reference.key} onTitle={handleAgentTitle} />
+      ) : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t("sidebar.openWorkspaceA11y", { name: label })}

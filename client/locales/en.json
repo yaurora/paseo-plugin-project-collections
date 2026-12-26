@@ -32,6 +32,7 @@
     "refreshA11y": "Refresh project fingerprints",
     "newCollectionA11y": "New collection",
     "settingsUnavailable": "Host collection settings unavailable; showing auto-detected view.",
+    "projectKeysUnavailable": "Failed to fetch project fingerprints from {{hosts}}; cross-host grouping may be incomplete.",
     "pinnedSection": "PINNED",
     "standaloneSection": "STANDALONE PROJECTS",
     "noProjectSection": "NO PROJECT",

@@ -25,7 +25,7 @@
 - `umbrella.export_session_file` 将导出的 Markdown 或 JSON 会话记录保存到 daemon 主机的指定目录。
 - `umbrella.read_project_config` 与 `umbrella.write_project_config` 原子读写 `<project>/paseo.json`，并通过 `mtimeMs` 和 `size` 校验防止覆盖外部修改，支持表单与原始 JSON 双视图编辑 `worktree`、`scripts` 和 `metadataGeneration`。
 - `agent.open.before` 钩子与 `collection_create_session` 工具仅允许向调用方当前集合根目录内的 Git 子仓库派发会话。
-- 对于没有自定义标题且默认 `name` 与项目名或目录末段相同的空工作区，侧边栏会优先显示分支名或弱化提示文本，避免重复显示文件夹名。
+- 对于没有自定义标题且默认 `name` 与项目名或目录末段相同的空工作区，侧边栏会优先回退显示其首个有标题 agent 的标题，其次分支名，最后显示带时间戳与短 ID 的弱化提示文本，避免出现无法区分的重复「未命名会话」。
 - 插件不会向任何外部服务发送数据。
 
 ## 已知限制

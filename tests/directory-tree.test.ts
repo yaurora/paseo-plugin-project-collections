@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildNormalizedPathSet,
   filterVisibleChildDirs,
+  formatWorkspaceFallbackTag,
   getParentDirPath,
   getPathBasename,
   isDiscoveredDirExpanded,
@@ -82,6 +83,24 @@ describe("directory-tree helpers", () => {
         registeredRemotes: new Set(),
       }).map((r) => r.name),
     ).toEqual(["api", "web"]);
+
+    expect(
+      filterVisibleChildDirs({
+        parentKind: "non_git",
+        isCollectionRoot: true,
+        scanned: [
+          {
+            name: "opc",
+            path: "/repos/PerfectChina/opc",
+            remoteKey: "remote:dev.azure.com/SDC-South/Internal/_git/OPC",
+            isGit: true,
+            hasChildren: false,
+          },
+        ],
+        registeredPaths: new Set(),
+        registeredRemotes: new Set(["remote:dev.azure.com/sdc-south/internal/_git/opc"]),
+      }),
+    ).toEqual([]);
   });
 
   it("auto-scans all online projects so nested git repos surface by default", () => {
@@ -190,5 +209,40 @@ describe("directory-tree helpers", () => {
         branch: null,
       }),
     ).toEqual({ label: "Feature branch", isUntitledFallback: false });
+
+    expect(
+      resolveWorkspaceDisplayLabel({
+        title: null,
+        name: "PerfectChina",
+        projectDisplayName: "PerfectChina",
+        directory: "/repos/PerfectChina",
+        branch: null,
+        agentTitle: "Sync updates with mac-a",
+      }),
+    ).toEqual({ label: "Sync updates with mac-a", isUntitledFallback: true });
+
+    expect(
+      resolveWorkspaceDisplayLabel({
+        title: null,
+        name: "ai-portal",
+        projectDisplayName: "ai-portal",
+        directory: "/repos/PerfectChina/ai-portal",
+        branch: "main",
+        agentTitle: "Check helm chart",
+      }),
+    ).toEqual({ label: "Check helm chart", isUntitledFallback: true });
+  });
+
+  it("formats compact fallback tags for indistinguishable untitled workspaces", () => {
+    const tag = formatWorkspaceFallbackTag({
+      createdAt: "2026-12-26T08:05:00.000Z",
+      id: "wks_a30f0c4c581144b8",
+    });
+    expect(tag).toMatch(/^\d{2}-\d{2} \d{2}:\d{2} · #44b8$/);
+    expect(formatWorkspaceFallbackTag({ createdAt: null, id: "wks_a30f0c4c581144b8" })).toBe(
+      "#44b8",
+    );
+    expect(formatWorkspaceFallbackTag({ createdAt: "invalid", id: "wks_1234" })).toBe("#1234");
+    expect(formatWorkspaceFallbackTag({ createdAt: null, id: null })).toBeNull();
   });
 });

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   aggregateIndicator,
+  buildCollectionDisplayLabels,
   buildProjectCollections,
+  extractRemoteKey,
   isStrictParentPath,
   normalizePathForContainment,
   projectBindingKey,
@@ -375,5 +377,93 @@ describe("buildProjectCollections", () => {
       "PaseoTools",
     ]);
     expect(tree.standaloneProjects).toHaveLength(0);
+  });
+
+  it("merges PerfectChina across hosts when all four Azure DevOps projectKeys match", () => {
+    const tree = buildProjectCollections({
+      config: DEFAULT_COLLECTIONS_CONFIG,
+      projects: [
+        makeProject({ hostId: "mac", hostLabel: "My MacBook Pro", projectId: "pc_mac", rootPath: "/Users/yang/repos/PerfectChina", kind: "non_git" }),
+        makeProject({ hostId: "mac", hostLabel: "My MacBook Pro", projectId: "m_portal", rootPath: "/Users/yang/repos/PerfectChina/ai-portal", projectKey: "remote:dev.azure.com/SDC-South/Perfect China/_git/Perfect China" }),
+        makeProject({ hostId: "mac", hostLabel: "My MacBook Pro", projectId: "m_slides", rootPath: "/Users/yang/repos/PerfectChina/ai-slides", projectKey: "remote:dev.azure.com/SDC-South/Internal/_git/ai-slides" }),
+        makeProject({ hostId: "mac", hostLabel: "My MacBook Pro", projectId: "m_opc", rootPath: "/Users/yang/repos/PerfectChina/opc", projectKey: "remote:dev.azure.com/SDC-South/Internal/_git/OPC" }),
+        makeProject({ hostId: "mac", hostLabel: "My MacBook Pro", projectId: "m_buddy", rootPath: "/Users/yang/repos/PerfectChina/perfect-buddy", projectKey: "remote:dev.azure.com/SDC-South/Perfect China/_git/PerfectBuddy" }),
+        makeProject({ hostId: "mac-a", hostLabel: "mac-a", projectId: "pc_maca", rootPath: "/Users/deven.yang/repos/PerfectChina", kind: "non_git" }),
+        makeProject({ hostId: "mac-a", hostLabel: "mac-a", projectId: "a_portal", rootPath: "/Users/deven.yang/repos/PerfectChina/ai-portal", projectKey: "remote:dev.azure.com/SDC-South/Perfect China/_git/Perfect China" }),
+        makeProject({ hostId: "mac-a", hostLabel: "mac-a", projectId: "a_slides", rootPath: "/Users/deven.yang/repos/PerfectChina/ai-slides", projectKey: "remote:dev.azure.com/SDC-South/Internal/_git/ai-slides" }),
+        makeProject({ hostId: "mac-a", hostLabel: "mac-a", projectId: "a_opc", rootPath: "/Users/deven.yang/repos/PerfectChina/opc", projectKey: "remote:dev.azure.com/SDC-South/Internal/_git/OPC" }),
+        makeProject({ hostId: "mac-a", hostLabel: "mac-a", projectId: "a_buddy", rootPath: "/Users/deven.yang/repos/PerfectChina/perfect-buddy", projectKey: "remote:dev.azure.com/SDC-South/Perfect China/_git/PerfectBuddy" }),
+      ],
+    });
+
+    expect(tree.collections).toHaveLength(1);
+    const col = tree.collections[0]!;
+    expect(col.displayName).toBe("PerfectChina");
+    expect(col.topLevelPlacements.map((p) => p.hostId).sort()).toEqual(["mac", "mac-a"]);
+    expect(col.subProjects).toHaveLength(4);
+  });
+
+  it("normalizes non-GitHub remote keys case-insensitively across hosts and explicit rules", () => {
+    expect(extractRemoteKey("remote:dev.azure.com/SDC-South/Internal/_git/OPC")).toBe(
+      "remote:dev.azure.com/sdc-south/internal/_git/opc",
+    );
+    expect(extractRemoteKey("host:mac:/Users/yang/repos/PerfectChina")).toBeNull();
+
+    const tree = buildProjectCollections({
+      config: {
+        ...DEFAULT_COLLECTIONS_CONFIG,
+        collections: [
+          {
+            id: "col_pc",
+            name: "PerfectChina",
+            icon: "Layers",
+            color: "rose",
+            rootBindings: [{ hostId: "mac", projectId: "pc_mac" }],
+            childRemoteKeys: ["remote:dev.azure.com/SDC-South/Internal/_git/OPC"],
+            extraProjectKeys: [],
+            excludedProjectKeys: ["remote:dev.azure.com/SDC-South/Internal/_git/IGNORED"],
+          },
+        ],
+      },
+      projects: [
+        makeProject({ hostId: "mac", hostLabel: "My MacBook Pro", projectId: "pc_mac", rootPath: "/Users/yang/repos/PerfectChina", kind: "non_git" }),
+        makeProject({ hostId: "mac", hostLabel: "My MacBook Pro", projectId: "m_opc", rootPath: "/Users/yang/repos/PerfectChina/opc", projectKey: "remote:dev.azure.com/SDC-South/Internal/_git/OPC" }),
+        makeProject({ hostId: "mac", hostLabel: "My MacBook Pro", projectId: "m_ignored", rootPath: "/Users/yang/repos/PerfectChina/ignored", projectKey: "remote:dev.azure.com/sdc-south/internal/_git/ignored" }),
+        makeProject({ hostId: "mac-a", hostLabel: "mac-a", projectId: "pc_maca", rootPath: "/Users/deven.yang/repos/PerfectChina", kind: "non_git" }),
+        makeProject({ hostId: "mac-a", hostLabel: "mac-a", projectId: "a_opc", rootPath: "/Users/deven.yang/repos/PerfectChina/opc", projectKey: "remote:dev.azure.com/sdc-south/internal/_git/opc" }),
+      ],
+    });
+
+    expect(tree.collections).toHaveLength(1);
+    const col = tree.collections[0]!;
+    expect(col.topLevelPlacements.map((p) => p.hostId).sort()).toEqual(["mac", "mac-a"]);
+    expect(col.subProjects).toHaveLength(1);
+    expect(col.subProjects[0]!.placements).toHaveLength(2);
+    expect(col.subProjects[0]!.remoteKey).toBe("remote:dev.azure.com/sdc-south/internal/_git/opc");
+  });
+});
+
+describe("buildCollectionDisplayLabels", () => {
+  it("appends host label only when multiple collections share the same name", () => {
+    const tree = buildProjectCollections({
+      config: DEFAULT_COLLECTIONS_CONFIG,
+      projects: [
+        makeProject({ hostId: "mac", hostLabel: "My MacBook Pro", projectId: "pc_mac", rootPath: "/mac/PerfectChina", kind: "non_git" }),
+        makeProject({ hostId: "mac", hostLabel: "My MacBook Pro", projectId: "m_local", rootPath: "/mac/PerfectChina/notes", projectKey: null }),
+        makeProject({ hostId: "mac-a", hostLabel: "mac-a", projectId: "pc_maca", rootPath: "/maca/PerfectChina", kind: "non_git" }),
+        makeProject({ hostId: "mac-a", hostLabel: "mac-a", projectId: "a_local", rootPath: "/maca/PerfectChina/notes", projectKey: null }),
+        makeProject({ hostId: "mac", hostLabel: "My MacBook Pro", projectId: "tools", rootPath: "/mac/PaseoTools", kind: "non_git" }),
+        makeProject({ hostId: "mac", hostLabel: "My MacBook Pro", projectId: "t_sub", rootPath: "/mac/PaseoTools/agentmesh", projectKey: "remote:github.com/acme/agentmesh" }),
+      ],
+    });
+
+    const labels = buildCollectionDisplayLabels(tree.collections);
+    const tools = tree.collections.find((c) => c.displayName === "PaseoTools")!;
+    const macPc = tree.collections.find((c) => c.displayName === "PerfectChina" && c.topLevelPlacements[0]?.hostId === "mac")!;
+    const macaPc = tree.collections.find((c) => c.displayName === "PerfectChina" && c.topLevelPlacements[0]?.hostId === "mac-a")!;
+
+    expect(labels.get(tools.id)).toBe("PaseoTools");
+    expect(labels.get(macPc.id)).toBe("PerfectChina · My MacBook Pro");
+    expect(labels.get(macaPc.id)).toBe("PerfectChina · mac-a");
   });
 });

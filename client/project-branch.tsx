@@ -10,6 +10,7 @@ import {
 } from "@getpaseo/plugin/client";
 import { Icon, ProjectIcon } from "@getpaseo/plugin/client/ui";
 import {
+  extractRemoteKey,
   projectBindingKey,
   type HostProjectRecord,
   type LogicalSubProject,
@@ -419,10 +420,14 @@ export function ProjectBranch({
   const registeredRemotes = useMemo(() => {
     const set = new Set<string>();
     if (extraRegisteredRemotes) {
-      for (const r of extraRegisteredRemotes) set.add(r);
+      for (const r of extraRegisteredRemotes) {
+        const normalized = extractRemoteKey(r);
+        if (normalized) set.add(normalized);
+      }
     }
     for (const child of nestedSubProjects) {
-      if (child.remoteKey) set.add(child.remoteKey);
+      const normalized = extractRemoteKey(child.remoteKey);
+      if (normalized) set.add(normalized);
     }
     return set;
   }, [extraRegisteredRemotes, nestedSubProjects]);

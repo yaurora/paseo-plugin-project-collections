@@ -1,4 +1,4 @@
-import { normalizePathForContainment, type ProjectKind } from "./aggregate";
+import { extractRemoteKey, normalizePathForContainment, type ProjectKind } from "./aggregate";
 import type { ScannedSubRepo } from "./rpc";
 
 export function isIgnoredDirName(name: string): boolean {
@@ -23,13 +23,19 @@ export function filterVisibleChildDirs(input: {
   registeredRemotes: ReadonlySet<string>;
 }): ScannedSubRepo[] {
   const { scanned, registeredPaths, registeredRemotes } = input;
+  const normalizedRegisteredRemotes = new Set<string>();
+  for (const remote of registeredRemotes) {
+    const normalized = extractRemoteKey(remote);
+    if (normalized) normalizedRegisteredRemotes.add(normalized);
+  }
 
   // This is a project/repo sidebar, not a file browser: only surface Git repositories.
   const gitRepos = scanned.filter((repo) => {
     if (!repo.isGit) return false;
     const normalized = normalizePathForContainment(repo.path);
     if (registeredPaths.has(normalized)) return false;
-    if (repo.remoteKey && registeredRemotes.has(repo.remoteKey)) return false;
+    const remoteKey = extractRemoteKey(repo.remoteKey);
+    if (remoteKey && normalizedRegisteredRemotes.has(remoteKey)) return false;
     return true;
   });
 
@@ -91,12 +97,33 @@ export function getPathBasename(rawPath: string): string {
   return index >= 0 ? trimmed.slice(index + 1) : trimmed;
 }
 
+export function formatWorkspaceFallbackTag(input: {
+  createdAt?: string | null;
+  id?: string | null;
+}): string | null {
+  const parts: string[] = [];
+  const createdAt = input.createdAt?.trim();
+  if (createdAt) {
+    const date = new Date(createdAt);
+    if (!Number.isNaN(date.getTime())) {
+      const pad = (n: number) => String(n).padStart(2, "0");
+      parts.push(`${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`);
+    }
+  }
+  const id = input.id?.trim();
+  if (id) {
+    parts.push(`#${id.slice(-4)}`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 export function resolveWorkspaceDisplayLabel(input: {
   title: string | null | undefined;
   name: string;
   projectDisplayName?: string | null;
   directory?: string | null;
   branch?: string | null;
+  agentTitle?: string | null;
 }): { label: string; isUntitledFallback: boolean } {
   const explicitTitle = input.title?.trim();
   if (explicitTitle) {
@@ -109,6 +136,10 @@ export function resolveWorkspaceDisplayLabel(input: {
   const matchesDir = Boolean(baseName) && rawName === baseName;
 
   if (!rawName || matchesProject || matchesDir) {
+    const agentTitle = input.agentTitle?.trim();
+    if (agentTitle) {
+      return { label: agentTitle, isUntitledFallback: true };
+    }
     const branch = input.branch?.trim();
     if (branch) {
       return { label: branch, isUntitledFallback: true };

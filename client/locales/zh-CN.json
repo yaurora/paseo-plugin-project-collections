@@ -32,6 +32,7 @@
     "refreshA11y": "刷新项目指纹与仓库扫描",
     "newCollectionA11y": "新建集合",
     "settingsUnavailable": "主机集合设置不可用，当前显示自动检测视图。",
+    "projectKeysUnavailable": "无法从 {{hosts}} 获取项目指纹，跨主机聚合可能不完整。",
     "pinnedSection": "置顶",
     "standaloneSection": "独立项目",
     "noProjectSection": "未关联项目",

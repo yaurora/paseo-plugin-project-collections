@@ -16,6 +16,7 @@ import {
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import {
+  extractRemoteKey,
   normalizePathForContainment,
   projectBindingKey,
   type HostProjectRecord,
@@ -261,7 +262,10 @@ export function CreateModal({
   const registeredRemotesAtCollectionRoot = useMemo(() => {
     const set = new Set<string>();
     if (target?.kind === "collection") {
-      for (const remote of target.collection.childRemoteKeys) set.add(remote);
+      for (const remote of target.collection.childRemoteKeys) {
+        const normalized = extractRemoteKey(remote);
+        if (normalized) set.add(normalized);
+      }
     }
     return set;
   }, [target]);
@@ -286,7 +290,8 @@ export function CreateModal({
         if (registeredPathsAtCollectionRoot.has(normalizePathForContainment(repo.path))) {
           return false;
         }
-        if (repo.remoteKey && registeredRemotesAtCollectionRoot.has(repo.remoteKey)) {
+        const normalizedRemote = extractRemoteKey(repo.remoteKey);
+        if (normalizedRemote && registeredRemotesAtCollectionRoot.has(normalizedRemote)) {
           return false;
         }
       }
