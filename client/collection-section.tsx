@@ -104,6 +104,15 @@ function groupSubProjectsByHierarchy(
   };
 }
 
+function resolveRootScanErrorHostId(
+  scanPlacement: HostProjectRecord | null,
+  scanCache: SubReposCache,
+): string | null {
+  if (!scanPlacement?.isHostOnline) return null;
+  const status = scanCache.getScan(scanPlacement.hostId, scanPlacement.rootPath)?.status;
+  return status === "error" ? scanPlacement.hostId : null;
+}
+
 export function CollectionSection({
   collection,
   displayLabel,
@@ -262,6 +271,7 @@ export function CollectionSection({
     () => pickScanPlacement(collection.topLevelPlacements, activeHostId),
     [activeHostId, collection.topLevelPlacements],
   );
+  const rootScanErrorHostId = resolveRootScanErrorHostId(scanPlacement, scanCache);
   const registeredPaths = useMemo(
     () =>
       buildNormalizedPathSet([
@@ -384,6 +394,7 @@ export function CollectionSection({
               expandedDiscoveredDirs={expandedDiscoveredDirs}
               collapsedDiscoveredDirs={collapsedDiscoveredDirs}
               scanCache={scanCache}
+              suppressScanErrorHostId={rootScanErrorHostId}
               workspaceSort={workspaceSort}
               showBackground={showBackground}
               showEmptyProjects={showEmptyProjects}

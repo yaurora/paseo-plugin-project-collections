@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useRpc } from "@getpaseo/plugin/client";
-import { normalizePathForContainment, type HostProjectRecord } from "../shared/aggregate";
+import type { HostProjectRecord } from "../shared/aggregate";
+import { buildScanCacheKey } from "../shared/directory-tree";
 import { scanSubReposRpc, type ScannedSubRepo } from "../shared/rpc";
 
 export function pickScanPlacement(
@@ -23,26 +24,31 @@ export interface DirectoryScanEntry {
 }
 
 export interface SubReposCache {
-  getScan(rootPath: string): DirectoryScanEntry | null;
-  ensureScan(rootPath: string): void;
-  refreshScan(rootPath: string): Promise<ScannedSubRepo[] | null>;
+  getScan(hostId: string, rootPath: string): DirectoryScanEntry | null;
+  ensureScan(hostId: string, rootPath: string): void;
+  refreshScan(hostId: string, rootPath: string): Promise<ScannedSubRepo[] | null>;
   clearAll(): void;
 }
 
 export function useSubReposCache(): SubReposCache {
   const scanSubRepos = useRpc(scanSubReposRpc);
   const [entries, setEntries] = useState<Readonly<Record<string, DirectoryScanEntry>>>({});
+  const cacheRef = useRef<Readonly<Record<string, DirectoryScanEntry>>>({});
   const inFlightRef = useRef<Set<string>>(new Set());
   const generationRef = useRef(0);
-  const entriesRef = useRef(entries);
-  entriesRef.current = entries;
+
+  const writeEntry = useCallback((key: string, entry: DirectoryScanEntry) => {
+    const next = { ...cacheRef.current, [key]: entry };
+    cacheRef.current = next;
+    setEntries(next);
+  }, []);
 
   const runScan = useCallback(
-    async (rootPath: string, force: boolean): Promise<ScannedSubRepo[] | null> => {
-      const key = normalizePathForContainment(rootPath);
+    async (hostId: string, rootPath: string, force: boolean): Promise<ScannedSubRepo[] | null> => {
+      const key = buildScanCacheKey(hostId, rootPath);
       if (!key) return null;
       if (!force) {
-        const existing = entriesRef.current[key];
+        const existing = cacheRef.current[key];
         if (existing && (existing.status === "ready" || existing.status === "loading")) {
           return existing.status === "ready" ? existing.items : null;
         }
@@ -51,26 +57,17 @@ export function useSubReposCache(): SubReposCache {
 
       const gen = generationRef.current;
       inFlightRef.current.add(key);
-      setEntries((current) => ({
-        ...current,
-        [key]: { status: "loading", items: current[key]?.items ?? [] },
-      }));
+      writeEntry(key, { status: "loading", items: cacheRef.current[key]?.items ?? [] });
 
       try {
         const result = await scanSubRepos({ rootPath });
         if (gen !== generationRef.current) return null;
-        setEntries((current) => ({
-          ...current,
-          [key]: { status: "ready", items: result.subRepos },
-        }));
+        writeEntry(key, { status: "ready", items: result.subRepos });
         return result.subRepos;
       } catch (error) {
         if (gen !== generationRef.current) return null;
         const message = error instanceof Error ? error.message : String(error);
-        setEntries((current) => ({
-          ...current,
-          [key]: { status: "error", items: [], error: message },
-        }));
+        writeEntry(key, { status: "error", items: [], error: message });
         return null;
       } finally {
         if (gen === generationRef.current) {
@@ -78,12 +75,12 @@ export function useSubReposCache(): SubReposCache {
         }
       }
     },
-    [scanSubRepos],
+    [scanSubRepos, writeEntry],
   );
 
   const getScan = useCallback(
-    (rootPath: string): DirectoryScanEntry | null => {
-      const key = normalizePathForContainment(rootPath);
+    (hostId: string, rootPath: string): DirectoryScanEntry | null => {
+      const key = buildScanCacheKey(hostId, rootPath);
       if (!key) return null;
       return entries[key] ?? null;
     },
@@ -91,23 +88,24 @@ export function useSubReposCache(): SubReposCache {
   );
 
   const ensureScan = useCallback(
-    (rootPath: string) => {
-      const key = normalizePathForContainment(rootPath);
+    (hostId: string, rootPath: string) => {
+      const key = buildScanCacheKey(hostId, rootPath);
       if (!key) return;
-      if (entriesRef.current[key] || inFlightRef.current.has(key)) return;
-      void runScan(rootPath, false);
+      if (cacheRef.current[key] || inFlightRef.current.has(key)) return;
+      void runScan(hostId, rootPath, false);
     },
     [runScan],
   );
 
   const refreshScan = useCallback(
-    (rootPath: string) => runScan(rootPath, true),
+    (hostId: string, rootPath: string) => runScan(hostId, rootPath, true),
     [runScan],
   );
 
   const clearAll = useCallback(() => {
     generationRef.current += 1;
     inFlightRef.current.clear();
+    cacheRef.current = {};
     setEntries({});
   }, []);
 

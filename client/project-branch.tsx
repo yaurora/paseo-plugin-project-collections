@@ -371,6 +371,7 @@ function ProjectBranchBody({
   expandedDiscoveredDirs,
   collapsedDiscoveredDirs,
   scanCache,
+  suppressScanErrorHostId,
   workspaceSort,
   showBackground,
   showEmptyProjects,
@@ -402,6 +403,7 @@ function ProjectBranchBody({
   expandedDiscoveredDirs: ReadonlySet<string>;
   collapsedDiscoveredDirs: ReadonlySet<string>;
   scanCache: SubReposCache;
+  suppressScanErrorHostId?: string | null;
   workspaceSort: WorkspaceSortMode;
   showBackground: boolean;
   showEmptyProjects: boolean;
@@ -456,6 +458,7 @@ function ProjectBranchBody({
           expandedDiscoveredDirs={expandedDiscoveredDirs}
           collapsedDiscoveredDirs={collapsedDiscoveredDirs}
           scanCache={scanCache}
+          suppressScanErrorHostId={suppressScanErrorHostId}
           workspaceSort={workspaceSort}
           showBackground={showBackground}
           showEmptyProjects={showEmptyProjects}
@@ -474,6 +477,9 @@ function ProjectBranchBody({
         <DiscoveredDirList
           rootPath={scanPlacement.rootPath}
           parentKind={scanPlacement.kind}
+          suppressScanError={Boolean(
+            suppressScanErrorHostId && scanPlacement.hostId === suppressScanErrorHostId,
+          )}
           hostId={scanPlacement.hostId}
           hostLabel={scanPlacement.hostLabel}
           indent={rowIndent}
@@ -544,6 +550,48 @@ function buildProjectBranchStyles(
   };
 }
 
+function resolveHasVisibleBranchChildren(input: {
+  collapsed: boolean;
+  shouldShowDiscovered: boolean;
+  scanPlacement: HostProjectRecord | null;
+  scanCache: SubReposCache;
+  registeredPaths: ReadonlySet<string>;
+  registeredRemotes: ReadonlySet<string>;
+  nestedSubProjectsCount: number;
+  suppressScanErrorHostId?: string | null;
+}): boolean {
+  const {
+    collapsed,
+    shouldShowDiscovered,
+    scanPlacement,
+    scanCache,
+    registeredPaths,
+    registeredRemotes,
+    nestedSubProjectsCount,
+    suppressScanErrorHostId,
+  } = input;
+  if (nestedSubProjectsCount > 0) return true;
+  if (!scanPlacement || !shouldShowDiscovered) return false;
+  const scanEntry = scanCache.getScan(scanPlacement.hostId, scanPlacement.rootPath);
+  if (!scanEntry) return false;
+  if (scanEntry.status === "error") {
+    const suppressed = Boolean(
+      suppressScanErrorHostId && scanPlacement.hostId === suppressScanErrorHostId,
+    );
+    return !collapsed && !suppressed;
+  }
+  if (scanEntry.status !== "ready") return false;
+  return (
+    filterVisibleChildDirs({
+      parentKind: scanPlacement.kind,
+      isCollectionRoot: false,
+      scanned: scanEntry.items,
+      registeredPaths,
+      registeredRemotes,
+    }).length > 0
+  );
+}
+
 function buildProjectBranchHeaderData(
   project: LogicalSubProject,
   nestedSubProjects: readonly LogicalSubProject[],
@@ -574,6 +622,7 @@ export function ProjectBranch({
   expandedDiscoveredDirs,
   collapsedDiscoveredDirs,
   scanCache,
+  suppressScanErrorHostId,
   workspaceSort,
   showBackground,
   showEmptyProjects,
@@ -602,6 +651,7 @@ export function ProjectBranch({
   expandedDiscoveredDirs: ReadonlySet<string>;
   collapsedDiscoveredDirs: ReadonlySet<string>;
   scanCache: SubReposCache;
+  suppressScanErrorHostId?: string | null;
   workspaceSort: WorkspaceSortMode;
   showBackground: boolean;
   showEmptyProjects: boolean;
@@ -657,7 +707,7 @@ export function ProjectBranch({
   useEffect(() => {
     if (!shouldShowDiscovered || !scanPlacement) return;
     if (collapsed && !searchQuery.trim()) return;
-    scanCache.ensureScan(scanPlacement.rootPath);
+    scanCache.ensureScan(scanPlacement.hostId, scanPlacement.rootPath);
   }, [collapsed, scanCache, scanPlacement, searchQuery, shouldShowDiscovered]);
 
   const { registeredPaths, registeredRemotes } = useMemo(
@@ -671,20 +721,29 @@ export function ProjectBranch({
     [extraRegisteredPaths, extraRegisteredRemotes, nestedSubProjects, project],
   );
 
-  const hasDiscoveredChildren = useMemo(() => {
-    if (!scanPlacement || !shouldShowDiscovered) return false;
-    const entry = scanCache.getScan(scanPlacement.rootPath);
-    if (!entry || entry.status !== "ready") return false;
-    return (
-      filterVisibleChildDirs({
-        parentKind: scanPlacement.kind,
-        isCollectionRoot: false,
-        scanned: entry.items,
+  const hasVisibleBranchChildren = useMemo(
+    () =>
+      resolveHasVisibleBranchChildren({
+        collapsed,
+        shouldShowDiscovered,
+        scanPlacement,
+        scanCache,
         registeredPaths,
         registeredRemotes,
-      }).length > 0
-    );
-  }, [registeredPaths, registeredRemotes, scanCache, scanPlacement, shouldShowDiscovered]);
+        nestedSubProjectsCount: nestedSubProjects.length,
+        suppressScanErrorHostId,
+      }),
+    [
+      collapsed,
+      nestedSubProjects.length,
+      registeredPaths,
+      registeredRemotes,
+      scanCache,
+      scanPlacement,
+      shouldShowDiscovered,
+      suppressScanErrorHostId,
+    ],
+  );
 
   const matchesNameQuery = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -723,7 +782,6 @@ export function ProjectBranch({
   );
 
   const hasQuery = searchQuery.trim().length > 0;
-  const hasVisibleBranchChildren = hasDiscoveredChildren || nestedSubProjects.length > 0;
   if (
     shouldHideProjectBranch({
       hasQuery,
@@ -801,6 +859,7 @@ export function ProjectBranch({
           expandedDiscoveredDirs={expandedDiscoveredDirs}
           collapsedDiscoveredDirs={collapsedDiscoveredDirs}
           scanCache={scanCache}
+          suppressScanErrorHostId={suppressScanErrorHostId}
           workspaceSort={workspaceSort}
           showBackground={showBackground}
           showEmptyProjects={showEmptyProjects}

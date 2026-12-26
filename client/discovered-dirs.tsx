@@ -3,7 +3,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslation, type PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { normalizePathForContainment, type ProjectKind } from "../shared/aggregate";
-import { filterVisibleChildDirs, isDiscoveredDirExpanded } from "../shared/directory-tree";
+import {
+  filterVisibleChildDirs,
+  getPathBasename,
+  isDiscoveredDirExpanded,
+} from "../shared/directory-tree";
 import type { ScannedSubRepo } from "../shared/rpc";
 import { messages } from "./messages";
 import type { SubReposCache } from "./use-sub-repos";
@@ -21,10 +25,70 @@ export interface DiscoveredDirTarget {
   hasChildren: boolean;
 }
 
+function ScanErrorRow({
+  rootPath,
+  hostLabel,
+  error,
+  indent,
+  theme,
+  onRetry,
+}: {
+  rootPath: string;
+  hostLabel: string;
+  error?: string;
+  indent: number;
+  theme: PluginSidebarViewProps["theme"];
+  onRetry(): void;
+}) {
+  const { t } = useTranslation(messages);
+  const fontSize = Math.max(10, (theme.fontSize?.sm ?? 12) - 1);
+  const label = getPathBasename(rootPath) || rootPath;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t("sidebar.scanRetryA11y", { name: label })}
+      onPress={onRetry}
+      style={[
+        styles.errorBox,
+        {
+          marginLeft: indent,
+          backgroundColor: theme.colors.surface1,
+          borderColor: theme.colors.statusWarning,
+        },
+      ]}
+    >
+      <View style={styles.errorIcon}>
+        <Icon name="AlertCircle" size={12} color={theme.colors.statusWarning} />
+      </View>
+      <View style={styles.errorTextCol}>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize, lineHeight: 15 }}>
+          {t("sidebar.scanFailedHint", { host: hostLabel })}
+        </Text>
+        {error ? (
+          <Text
+            numberOfLines={2}
+            style={{
+              color: theme.colors.foregroundMuted,
+              fontSize: Math.max(9, fontSize - 1),
+              lineHeight: 14,
+            }}
+          >
+            {error}
+          </Text>
+        ) : null}
+      </View>
+      <View style={styles.errorIcon}>
+        <Icon name="RefreshCw" size={12} color={theme.colors.foregroundMuted} />
+      </View>
+    </Pressable>
+  );
+}
+
 export function DiscoveredDirList({
   rootPath,
   parentKind,
   isCollectionRoot = false,
+  suppressScanError = false,
   hostId,
   hostLabel,
   depth = 0,
@@ -43,6 +107,7 @@ export function DiscoveredDirList({
   rootPath: string;
   parentKind: ProjectKind;
   isCollectionRoot?: boolean;
+  suppressScanError?: boolean;
   forceShowPlainDirs?: boolean;
   kindFilter?: "all" | "git" | "plain";
   hostId: string;
@@ -61,10 +126,10 @@ export function DiscoveredDirList({
   onOpenContextMenu(target: DiscoveredDirTarget, anchor: ContextMenuPosition | null): void;
 }) {
   useEffect(() => {
-    scanCache.ensureScan(rootPath);
-  }, [rootPath, scanCache]);
+    scanCache.ensureScan(hostId, rootPath);
+  }, [hostId, rootPath, scanCache]);
 
-  const entry = scanCache.getScan(rootPath);
+  const entry = scanCache.getScan(hostId, rootPath);
 
   const visibleItems = useMemo(() => {
     if (!entry || entry.status !== "ready") return [];
@@ -102,8 +167,25 @@ export function DiscoveredDirList({
     searchQuery,
   ]);
 
-  if (!entry || entry.status === "loading" || entry.status === "error") {
+  const handleRetryScan = useCallback(() => {
+    void scanCache.refreshScan(hostId, rootPath);
+  }, [hostId, rootPath, scanCache]);
+
+  if (!entry || entry.status === "loading") {
     return null;
+  }
+  if (entry.status === "error") {
+    if (suppressScanError) return null;
+    return (
+      <ScanErrorRow
+        rootPath={rootPath}
+        hostLabel={hostLabel}
+        error={entry.error}
+        indent={indent}
+        theme={view.theme}
+        onRetry={handleRetryScan}
+      />
+    );
   }
   if (visibleItems.length === 0) return null;
 
@@ -357,5 +439,24 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     alignItems: "center",
     justifyContent: "center",
+  },
+  errorBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    marginRight: 8,
+    marginVertical: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  errorIcon: {
+    marginTop: 2,
+  },
+  errorTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
 });

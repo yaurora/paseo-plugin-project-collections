@@ -33,6 +33,8 @@
     "newCollectionA11y": "New collection",
     "settingsUnavailable": "Host collection settings unavailable; showing auto-detected view.",
     "projectKeysUnavailable": "Failed to fetch project fingerprints from {{hosts}}; cross-host grouping may be incomplete.",
+    "scanFailedHint": "Could not scan {{host}} subdirectories (scanning runs on the plugin host).",
+    "scanRetryA11y": "Retry scanning {{name}}",
     "pinnedSection": "PINNED",
     "standaloneSection": "STANDALONE PROJECTS",
     "noProjectSection": "NO PROJECT",
@@ -121,7 +123,7 @@
     "discoveredGitRepos": "DISCOVERED GIT REPOS",
     "gitRepositories": "GIT REPOSITORIES",
     "scanning": "Scanning subdirectories…",
-    "scanFailed": "Could not scan subdirectories: {{error}}",
+    "scanFailed": "Could not scan subdirectories on {{host}} (scanning runs on the plugin host): {{error}}",
     "refreshScanA11y": "Refresh directory scan",
     "browseInsideA11y": "Browse inside {{name}}",
     "noMatches": "No matching repositories."

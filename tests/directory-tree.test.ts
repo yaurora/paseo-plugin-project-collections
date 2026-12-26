@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildNormalizedPathSet,
+  buildScanCacheKey,
   filterVisibleChildDirs,
   formatWorkspaceFallbackTag,
   getParentDirPath,
@@ -159,6 +160,18 @@ describe("directory-tree helpers", () => {
         collapsedDirs: new Set(),
       }),
     ).toBe(true);
+  });
+
+  it("keys directory scan cache by hostId and normalized path without collisions", () => {
+    expect(buildScanCacheKey("host-a", "/repos/suite/")).toBe(
+      buildScanCacheKey("host-a", "/repos/suite"),
+    );
+    expect(buildScanCacheKey("host-a", "/repos/suite")).not.toBe(
+      buildScanCacheKey("host-b", "/repos/suite"),
+    );
+    expect(buildScanCacheKey("a:b", "/c")).not.toBe(buildScanCacheKey("a", "b:/c"));
+    expect(buildScanCacheKey("", "/repos/suite")).toBe("");
+    expect(buildScanCacheKey("host-a", "")).toBe("");
   });
 
   it("computes parent directory paths safely", () => {

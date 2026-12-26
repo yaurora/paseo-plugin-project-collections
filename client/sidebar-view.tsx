@@ -1076,7 +1076,7 @@ export function CollectionsSidebarView(view: CollectionsSidebarViewProps) {
       const online = placements.filter((p) => p.isHostOnline);
       if (online.length === 1) {
         const only = online[0]!;
-        const scanEntry = scanCache.getScan(only.rootPath);
+        const scanEntry = scanCache.getScan(only.hostId, only.rootPath);
         const hasKnownGitChildren =
           scanEntry?.status === "ready" &&
           scanEntry.items.some((repo) => repo.isGit);

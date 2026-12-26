@@ -83,6 +83,13 @@ export function buildNormalizedPathSet(paths: readonly string[]): Set<string> {
   return set;
 }
 
+export function buildScanCacheKey(hostId: string, rootPath: string): string {
+  const normalizedHostId = hostId.trim();
+  const normalizedPath = normalizePathForContainment(rootPath);
+  if (!normalizedHostId || !normalizedPath) return "";
+  return JSON.stringify([normalizedHostId, normalizedPath]);
+}
+
 export function getParentDirPath(rawPath: string): string {
   const trimmed = rawPath.replace(/[\\/]+$/u, "");
   const index = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));

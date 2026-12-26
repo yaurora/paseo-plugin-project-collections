@@ -628,7 +628,10 @@ function CreateModalDiscoveredSection({
       ) : activeScanEntry?.status === "error" ? (
         <View style={styles.statusRow}>
           <Text style={[subStyle, { flex: 1 }]}>
-            {t("create.scanFailed", { error: activeScanEntry.error ?? "" })}
+            {t("create.scanFailed", {
+              host: activeScanFrame.hostLabel,
+              error: activeScanEntry.error ?? "",
+            })}
           </Text>
           <Pressable accessibilityRole="button" onPress={onRefreshScan}>
             <Icon name="RefreshCw" size={13} color={theme.colors.foregroundMuted} />
@@ -857,10 +860,12 @@ function CreateModalBody({
 
   useEffect(() => {
     if (activeHostStep || !activeScanFrame) return;
-    scanCache.ensureScan(activeScanFrame.rootPath);
+    scanCache.ensureScan(activeScanFrame.hostId, activeScanFrame.rootPath);
   }, [activeHostStep, activeScanFrame, scanCache]);
 
-  const activeScanEntry = activeScanFrame ? scanCache.getScan(activeScanFrame.rootPath) : null;
+  const activeScanEntry = activeScanFrame
+    ? scanCache.getScan(activeScanFrame.hostId, activeScanFrame.rootPath)
+    : null;
   const { paths: registeredPaths, remotes: registeredRemotes } = useMemo(
     () => buildCollectionRegisteredSets(target),
     [target],
@@ -905,7 +910,7 @@ function CreateModalBody({
     setDrillStack((current) => (index < 0 ? [] : current.slice(0, index + 1)));
   }, []);
   const handleRefreshScan = useCallback(() => {
-    if (activeScanFrame) void scanCache.refreshScan(activeScanFrame.rootPath);
+    if (activeScanFrame) void scanCache.refreshScan(activeScanFrame.hostId, activeScanFrame.rootPath);
   }, [activeScanFrame, scanCache]);
   const modalStyles = useMemo(() => buildCreateModalStyles(view.theme), [view.theme]);
 
