@@ -22,7 +22,7 @@ import {
   type HostProjectRecord,
   type LogicalCollection,
 } from "../shared/aggregate";
-import { sortSubRepos } from "../shared/directory-tree";
+import { formatScanError, sortSubRepos } from "../shared/directory-tree";
 import type { ScannedSubRepo } from "../shared/rpc";
 import { messages } from "./messages";
 import { pickScanPlacement, type SubReposCache } from "./use-sub-repos";
@@ -58,7 +58,11 @@ function buildCreateTargetKey(target: CreateModalTarget): string {
   return `placements:${target.label}:${target.placements.map((p) => projectBindingKey(p.hostId, p.projectId)).join(",")}`;
 }
 
-function resolveRootScanFrame(target: CreateModalTarget, activeHostId: string | null): DrillFrame | null {
+function resolveRootScanFrame(
+  target: CreateModalTarget,
+  activeHostId: string | null,
+  scanCache: SubReposCache,
+): DrillFrame | null {
   if (target.kind === "directory") {
     return {
       label: target.label,
@@ -69,7 +73,7 @@ function resolveRootScanFrame(target: CreateModalTarget, activeHostId: string | 
     };
   }
   if (target.kind === "collection") {
-    const candidate = pickScanPlacement(target.collection.topLevelPlacements, activeHostId);
+    const candidate = pickScanPlacement(target.collection.topLevelPlacements, activeHostId, scanCache);
     if (!candidate?.isHostOnline) return null;
     return {
       label: target.collection.displayName,
@@ -630,7 +634,7 @@ function CreateModalDiscoveredSection({
           <Text style={[subStyle, { flex: 1 }]}>
             {t("create.scanFailed", {
               host: activeScanFrame.hostLabel,
-              error: activeScanEntry.error ?? "",
+              error: formatScanError(activeScanEntry.error).message,
             })}
           </Text>
           <Pressable accessibilityRole="button" onPress={onRefreshScan}>
@@ -847,8 +851,8 @@ function CreateModalBody({
   );
 
   const rootScanFrame = useMemo(
-    () => resolveRootScanFrame(target, activeHostId),
-    [activeHostId, target],
+    () => resolveRootScanFrame(target, activeHostId, scanCache),
+    [activeHostId, scanCache, target],
   );
   const currentDrillFrame = drillStack.length > 0 ? drillStack[drillStack.length - 1]! : null;
   const activeScanFrame = currentDrillFrame ?? rootScanFrame;

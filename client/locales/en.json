@@ -34,6 +34,7 @@
     "settingsUnavailable": "Host collection settings unavailable; showing auto-detected view.",
     "projectKeysUnavailable": "Failed to fetch project fingerprints from {{hosts}}; cross-host grouping may be incomplete.",
     "scanFailedHint": "Could not scan {{host}} subdirectories (scanning runs on the plugin host).",
+    "scanMissingHint": "Directory not found on the plugin host (moved/deleted, or on {{host}}):",
     "scanRetryA11y": "Retry scanning {{name}}",
     "pinnedSection": "PINNED",
     "standaloneSection": "STANDALONE PROJECTS",

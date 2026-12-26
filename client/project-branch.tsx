@@ -694,8 +694,8 @@ export function ProjectBranch({
   );
 
   const scanPlacement = useMemo(
-    () => pickScanPlacement(project.placements, activeHostId),
-    [activeHostId, project.placements],
+    () => pickScanPlacement(project.placements, activeHostId, scanCache),
+    [activeHostId, project.placements, scanCache],
   );
 
   const shouldShowDiscovered = Boolean(

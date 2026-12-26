@@ -3,6 +3,7 @@ import {
   buildNormalizedPathSet,
   buildScanCacheKey,
   filterVisibleChildDirs,
+  formatScanError,
   formatWorkspaceFallbackTag,
   getParentDirPath,
   getPathBasename,
@@ -160,6 +161,22 @@ describe("directory-tree helpers", () => {
         collapsedDirs: new Set(),
       }),
     ).toBe(true);
+  });
+
+  it("strips RPC transport noise and flags missing directories in scan errors", () => {
+    expect(
+      formatScanError(
+        "Request failed: ENOENT: no such file or directory, stat '/Users/yang/repos/PerfectBuddy'\nrequestType=plugin.rpc.invoke.request code=handler_error",
+      ),
+    ).toEqual({
+      message: "ENOENT: no such file or directory, stat '/Users/yang/repos/PerfectBuddy'",
+      isMissing: true,
+    });
+    expect(formatScanError("Request failed: EACCES: permission denied")).toEqual({
+      message: "EACCES: permission denied",
+      isMissing: false,
+    });
+    expect(formatScanError(undefined)).toEqual({ message: "", isMissing: false });
   });
 
   it("keys directory scan cache by hostId and normalized path without collisions", () => {

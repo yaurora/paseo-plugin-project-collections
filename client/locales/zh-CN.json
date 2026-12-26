@@ -34,6 +34,7 @@
     "settingsUnavailable": "主机集合设置不可用，当前显示自动检测视图。",
     "projectKeysUnavailable": "无法从 {{hosts}} 获取项目指纹，跨主机聚合可能不完整。",
     "scanFailedHint": "无法扫描 {{host}} 的子目录（目录扫描仅在插件安装宿主上运行）。",
+    "scanMissingHint": "插件安装宿主上找不到该目录（可能已移动/删除，或位于 {{host}}）：",
     "scanRetryA11y": "重试扫描 {{name}}",
     "pinnedSection": "置顶",
     "standaloneSection": "独立项目",

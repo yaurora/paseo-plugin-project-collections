@@ -90,6 +90,19 @@ export function buildScanCacheKey(hostId: string, rootPath: string): string {
   return JSON.stringify([normalizedHostId, normalizedPath]);
 }
 
+export function formatScanError(rawError: string | undefined): {
+  message: string;
+  isMissing: boolean;
+} {
+  const stripped = (rawError ?? "")
+    .replace(/^Request failed:\s*/i, "")
+    .replace(/\s*\brequestType=[^\s]+(?:\s+code=[^\s]+)?\s*$/i, "")
+    .replace(/\s*\bcode=[^\s]+\s*$/i, "")
+    .trim();
+  const isMissing = /\bENOENT\b|no such file or directory/i.test(stripped);
+  return { message: stripped, isMissing };
+}
+
 export function getParentDirPath(rawPath: string): string {
   const trimmed = rawPath.replace(/[\\/]+$/u, "");
   const index = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));

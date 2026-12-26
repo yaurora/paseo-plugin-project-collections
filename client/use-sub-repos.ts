@@ -7,14 +7,24 @@ import { scanSubReposRpc, type ScannedSubRepo } from "../shared/rpc";
 export function pickScanPlacement(
   placements: readonly HostProjectRecord[],
   activeHostId: string | null,
+  scanCache?: Pick<SubReposCache, "getScan">,
 ): HostProjectRecord | null {
   if (placements.length === 0) return null;
-  return (
-    placements.find((p) => p.isHostOnline && p.hostId === activeHostId) ??
-    placements.find((p) => p.isHostOnline) ??
-    placements[0] ??
-    null
-  );
+  const primaryHost =
+    placements.find((p) => p.isHostOnline && p.hostId === activeHostId)?.hostId ??
+    placements.find((p) => p.isHostOnline)?.hostId ??
+    placements[0]!.hostId;
+  const sameHostOnline = placements.filter((p) => p.isHostOnline && p.hostId === primaryHost);
+  if (sameHostOnline.length > 0) {
+    if (scanCache) {
+      const nonErrored = sameHostOnline.find(
+        (p) => scanCache.getScan(p.hostId, p.rootPath)?.status !== "error",
+      );
+      if (nonErrored) return nonErrored;
+    }
+    return sameHostOnline[0]!;
+  }
+  return placements[0] ?? null;
 }
 
 export interface DirectoryScanEntry {

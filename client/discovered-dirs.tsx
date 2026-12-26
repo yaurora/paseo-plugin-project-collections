@@ -5,6 +5,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { normalizePathForContainment, type ProjectKind } from "../shared/aggregate";
 import {
   filterVisibleChildDirs,
+  formatScanError,
   getPathBasename,
   isDiscoveredDirExpanded,
 } from "../shared/directory-tree";
@@ -43,6 +44,8 @@ function ScanErrorRow({
   const { t } = useTranslation(messages);
   const fontSize = Math.max(10, (theme.fontSize?.sm ?? 12) - 1);
   const label = getPathBasename(rootPath) || rootPath;
+  const { message, isMissing } = formatScanError(error);
+  const hintKey = isMissing ? "sidebar.scanMissingHint" : "sidebar.scanFailedHint";
   return (
     <Pressable
       accessibilityRole="button"
@@ -62,9 +65,9 @@ function ScanErrorRow({
       </View>
       <View style={styles.errorTextCol}>
         <Text style={{ color: theme.colors.foregroundMuted, fontSize, lineHeight: 15 }}>
-          {t("sidebar.scanFailedHint", { host: hostLabel })}
+          {t(hintKey, { host: hostLabel })}
         </Text>
-        {error ? (
+        {message ? (
           <Text
             numberOfLines={2}
             style={{
@@ -73,7 +76,7 @@ function ScanErrorRow({
               lineHeight: 14,
             }}
           >
-            {error}
+            {message}
           </Text>
         ) : null}
       </View>
