@@ -13,6 +13,7 @@ import {
   resolveWorkspaceDisplayLabel,
   selectScanPlacement,
   shouldAutoScanInSidebar,
+  shouldRenderSidebarScanError,
   sortSubRepos,
 } from "../shared/directory-tree";
 import type { ScannedSubRepo } from "../shared/rpc";
@@ -238,6 +239,37 @@ describe("directory-tree helpers", () => {
         { pluginHostId: "b" },
       )?.rootPath,
     ).toBe("/a");
+  });
+
+  it("suppresses sidebar scan error cards for missing non-root dirs while keeping root and real errors", () => {
+    expect(
+      shouldRenderSidebarScanError({
+        isCollectionRoot: false,
+        isMissing: true,
+        suppressScanError: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRenderSidebarScanError({
+        isCollectionRoot: true,
+        isMissing: true,
+        suppressScanError: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldRenderSidebarScanError({
+        isCollectionRoot: false,
+        isMissing: false,
+        suppressScanError: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldRenderSidebarScanError({
+        isCollectionRoot: true,
+        isMissing: false,
+        suppressScanError: true,
+      }),
+    ).toBe(false);
   });
 
   it("keys directory scan cache by hostId and normalized path without collisions", () => {

@@ -18,7 +18,9 @@ import {
 import {
   buildNormalizedPathSet,
   filterVisibleChildDirs,
+  formatScanError,
   shouldAutoScanInSidebar,
+  shouldRenderSidebarScanError,
 } from "../shared/directory-tree";
 import type { WorkspaceSortMode } from "../shared/settings";
 import { DiscoveredDirList, type DiscoveredDirTarget } from "./discovered-dirs";
@@ -547,10 +549,19 @@ function buildProjectBranchStyles(
       color: theme.colors.foregroundMuted,
       fontSize: smFont - 1,
     },
+    missingTagStyle: [
+      styles.missingTag,
+      {
+        color: theme.colors.foregroundMuted,
+        fontSize: Math.max(9, smFont - 2),
+        borderColor: theme.colors.border,
+        backgroundColor: theme.colors.surface1,
+      },
+    ],
   };
 }
 
-function resolveHasVisibleBranchChildren(input: {
+function resolveBranchScanState(input: {
   shouldShowDiscovered: boolean;
   scanPlacement: HostProjectRecord | null;
   scanCache: SubReposCache;
@@ -558,7 +569,10 @@ function resolveHasVisibleBranchChildren(input: {
   registeredRemotes: ReadonlySet<string>;
   nestedSubProjectsCount: number;
   suppressScanErrorHostId?: string | null;
-}): boolean {
+}): {
+  hasVisibleBranchChildren: boolean;
+  isLocalDirMissing: boolean;
+} {
   const {
     shouldShowDiscovered,
     scanPlacement,
@@ -568,26 +582,44 @@ function resolveHasVisibleBranchChildren(input: {
     nestedSubProjectsCount,
     suppressScanErrorHostId,
   } = input;
-  if (nestedSubProjectsCount > 0) return true;
-  if (!scanPlacement || !shouldShowDiscovered) return false;
+  const hasNested = nestedSubProjectsCount > 0;
+  if (!scanPlacement || !shouldShowDiscovered) {
+    return { hasVisibleBranchChildren: hasNested, isLocalDirMissing: false };
+  }
   const scanEntry = scanCache.getScan(scanPlacement.hostId, scanPlacement.rootPath);
-  if (!scanEntry) return false;
+  if (!scanEntry) {
+    return { hasVisibleBranchChildren: hasNested, isLocalDirMissing: false };
+  }
   if (scanEntry.status === "error") {
+    const { isMissing } = formatScanError(scanEntry.error);
     const suppressed = Boolean(
       suppressScanErrorHostId && scanPlacement.hostId === suppressScanErrorHostId,
     );
-    return !suppressed;
+    const showError = shouldRenderSidebarScanError({
+      isCollectionRoot: false,
+      isMissing,
+      suppressScanError: suppressed,
+    });
+    const isKnownLocalHost = Boolean(
+      scanCache.pluginHostId && scanPlacement.hostId === scanCache.pluginHostId,
+    );
+    return {
+      hasVisibleBranchChildren: hasNested || showError,
+      isLocalDirMissing: isMissing && isKnownLocalHost,
+    };
   }
-  if (scanEntry.status !== "ready") return false;
-  return (
+  if (scanEntry.status !== "ready") {
+    return { hasVisibleBranchChildren: hasNested, isLocalDirMissing: false };
+  }
+  const hasDiscovered =
     filterVisibleChildDirs({
       parentKind: scanPlacement.kind,
       isCollectionRoot: false,
       scanned: scanEntry.items,
       registeredPaths,
       registeredRemotes,
-    }).length > 0
-  );
+    }).length > 0;
+  return { hasVisibleBranchChildren: hasNested || hasDiscovered, isLocalDirMissing: false };
 }
 
 function buildProjectBranchHeaderData(
@@ -719,9 +751,9 @@ export function ProjectBranch({
     [extraRegisteredPaths, extraRegisteredRemotes, nestedSubProjects, project],
   );
 
-  const hasVisibleBranchChildren = useMemo(
+  const { hasVisibleBranchChildren, isLocalDirMissing } = useMemo(
     () =>
-      resolveHasVisibleBranchChildren({
+      resolveBranchScanState({
         shouldShowDiscovered,
         scanPlacement,
         scanCache,
@@ -772,7 +804,7 @@ export function ProjectBranch({
 
   const leftPad = (indentLevel === "sub" ? 18 : 10) + indentOffset;
   const rowIndent = (indentLevel === "sub" ? 34 : 26) + indentOffset;
-  const { headerStyle, titleStyle, metaStyle } = useMemo(
+  const { headerStyle, titleStyle, metaStyle, missingTagStyle } = useMemo(
     () => buildProjectBranchStyles(view.theme, view.layout.compact, leftPad),
     [leftPad, view.layout.compact, view.theme],
   );
@@ -818,6 +850,9 @@ export function ProjectBranch({
             {project.displayName}
           </Text>
           {uniqueHostCount > 1 ? <Text style={metaStyle}>· {uniqueHostCount}h</Text> : null}
+          {isLocalDirMissing ? (
+            <Text style={missingTagStyle}>{t("sidebar.dirMissingTag")}</Text>
+          ) : null}
           {collapsed ? (
             <GroupStatusDot
               projectKeys={dotProjectKeys}
@@ -896,5 +931,13 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     alignItems: "center",
     justifyContent: "center",
+  },
+  missingTag: {
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 0,
+    overflow: "hidden",
+    flexShrink: 0,
   },
 });

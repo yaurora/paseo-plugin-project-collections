@@ -39,6 +39,7 @@
     "scanMissingHint": "插件安装宿主上找不到该目录（可能已移动/删除，或位于 {{host}}）：",
     "scanRemoteCollectionHint": "未扫描 {{host}} 上的未注册仓库（插件运行在 {{pluginHost}}）。",
     "scanRetryA11y": "重试扫描 {{name}}",
+    "dirMissingTag": "缺失",
     "pinnedSection": "置顶",
     "standaloneSection": "独立项目",
     "noProjectSection": "未关联项目",

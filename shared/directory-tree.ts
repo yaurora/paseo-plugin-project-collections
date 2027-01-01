@@ -103,6 +103,16 @@ export function formatScanError(rawError: string | undefined): {
   return { message: stripped, isMissing };
 }
 
+export function shouldRenderSidebarScanError(input: {
+  isCollectionRoot: boolean;
+  isMissing: boolean;
+  suppressScanError: boolean;
+}): boolean {
+  if (input.suppressScanError) return false;
+  if (!input.isMissing) return true;
+  return input.isCollectionRoot;
+}
+
 export function selectScanPlacement<
   T extends { hostId: string; rootPath: string; isHostOnline: boolean },
 >(

@@ -8,6 +8,7 @@ import {
   formatScanError,
   getPathBasename,
   isDiscoveredDirExpanded,
+  shouldRenderSidebarScanError,
 } from "../shared/directory-tree";
 import type { ScannedSubRepo } from "../shared/rpc";
 import { messages } from "./messages";
@@ -237,7 +238,10 @@ export function DiscoveredDirList({
     return null;
   }
   if (entry.status === "error") {
-    if (suppressScanError) return null;
+    const { isMissing } = formatScanError(entry.error);
+    if (!shouldRenderSidebarScanError({ isCollectionRoot, isMissing, suppressScanError })) {
+      return null;
+    }
     return (
       <ScanErrorRow
         rootPath={rootPath}

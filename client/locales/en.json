@@ -39,6 +39,7 @@
     "scanMissingHint": "Directory not found on the plugin host (moved/deleted, or on {{host}}):",
     "scanRemoteCollectionHint": "Unregistered repos on {{host}} are not scanned (plugin runs on {{pluginHost}}).",
     "scanRetryA11y": "Retry scanning {{name}}",
+    "dirMissingTag": "missing",
     "pinnedSection": "PINNED",
     "standaloneSection": "STANDALONE PROJECTS",
     "noProjectSection": "NO PROJECT",
